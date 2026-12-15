@@ -47,7 +47,9 @@ async function setup(t) {
     }
   };
   const blocked = t.mock.method(globalThis, 'fetch', async () => assert.fail('任务测试禁止访问网络'));
+  const sockets = t.mock.method(require('node:net').Socket.prototype, 'connect', () => assert.fail('任务测试禁止建立连接'));
   t.after(() => assert.equal(blocked.mock.callCount(), 0));
+  t.after(() => assert.equal(sockets.mock.callCount(), 0));
 
   async function call(user, body, expected = 200, source = store) {
     const { status, result } = await handle({
@@ -516,4 +518,330 @@ test('确认续跑采用重新授权的工牌，每次调用前还要检查成�
   assert.match(failed.error, /在岗/);
   assert.equal(calls.length, 1);
   assert.match(JSON.stringify(calls[0].messages), /续跑授权风格/);
+});
+
+// 测试桩只接管模型边界，保留真实提示生成、输出校验、存储、审计和断点调度。
+async function collaboration(t, count = 3) {
+  const env = await setup(t);
+  const { calls, store, deepseek } = env;
+  const plan = Array.from({ length: count }, (_, index) => ({
+    worker: index % 3 + 1, title: '任务' + (index + 1), instruction: '产出第' + (index + 1) + '份文稿',
+    dependsOn: index >= 3 ? [index - 2] : []
+  }));
+  const batch = new Set(), peaks = {};
+  env.external = { ...env.external, collaborative: true };
+  deepseek.invoke = async req => {
+    const input = JSON.parse(req.messages[1].content);
+    const m = store.db.studios[0].studio.missions[0];
+    const phase = m.phase;
+    const name = (input.agent || input.reviewer || input.lead).name;
+    const entry = { phase, name, input, signal: req.signal, activeIds: m.activeIds, activeIndexes: m.activeIndexes };
+    calls.push(entry);
+    assert.equal(req.json, phase !== 'summary');
+    assert.equal(batch.has(name), false, '同一成员不能同时出现在多个步骤');
+    batch.add(name);
+    peaks[phase] = Math.max(peaks[phase] || 0, batch.size);
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      const index = input.current?.index;
+      let output;
+      if (phase === 'plan') output = { steps: plan };
+      if (phase === 'work') output = { result: '初稿' + index, note: '检查第' + index + '项' };
+      if (phase === 'review') output = { comment: name + '核对后建议补充依据',
+        changes: input.allowed.map(n => ({ index: n, instruction: '补充第' + n + '项依据' })) };
+      if (phase === 'revise') output = { result: '定稿' + index, note: '已补充第' + index + '项依据' };
+      if (phase === 'summary') output = '汇总测试稿';
+      await env.beforeReply?.(entry, output);
+      const text = req.json ? JSON.stringify(output) : output;
+      return { text, tokens: 17, inputTokens: 11, outputTokens: 6, cost: null, modelId: 'studio_deepseek' };
+    } finally {
+      batch.delete(name);
+    }
+  };
+  return Object.assign(env, { plan, peaks });
+}
+
+test('协作演示按需求拆解，保留原稿、互审、修订内容，只有一位协作者时也可完成', async t => {
+  const { initial, post, start, waitFor, calls } = await setup(t);
+  const worker = initial.projects[0].agentIds[1];
+  const { id } = await post({ ...start, collaborative: true, workerIds: [worker] });
+  const m = await waitFor(id, 'done');
+  assert.equal(m.maxSteps, 12);
+  assert.ok(m.steps.length >= 2);
+  assert.ok(m.steps.every(s => s.agentId === worker && s.originalResult && s.originalNote));
+  assert.deepEqual(new Set(m.reviewerIds), new Set([worker, start.leadId]));
+  assert.equal(m.reviews.length, 2);
+  assert.deepEqual(m.reviews.find(r => r.agentId === worker).changes, []);
+  assert.ok(m.steps.some(s => s.revisedAt && s.result !== s.originalResult));
+  assert.match(m.summary, /本地演示/);
+  assert.equal(calls.length, 0);
+  assert.equal(m.calls, 0);
+  const group = await post({ ...start, collaborative: true });
+  const next = await waitFor(group.id, 'done');
+  assert.equal(new Set(next.reviews.map(r => r.comment)).size, 2);
+  assert.ok(next.steps.filter(s => s.revisedAt).length >= 2);
+});
+
+test('十二项依赖任务最多三人同时撰写，两人并行互审，合并意见交原作者修订并在 28 次内交付', async t => {
+  const { post, get, waitFor, external, calls, peaks, initial, ws, dir, owner, call } = await collaboration(t, 12);
+  const payload = { ...external, version: initial.version, maxCalls: 28, requestId: randomUUID() };
+  const { id } = await post(payload);
+  const m = await waitFor(id, 'done');
+  assert.deepEqual(peaks, { plan: 1, work: 3, review: 2, revise: 3, summary: 1 });
+  assert.equal(m.steps.length, 12);
+  assert.equal(m.maxSteps, 12);
+  assert.equal(m.phase, 'done');
+  assert.deepEqual(m.activeIds, []);
+  assert.equal(m.calls, 28);
+  assert.equal(m.tokens, 28 * 17);
+  assert.equal(ws.usedTokens, m.tokens);
+  assert.equal(m.reviews.length, 2);
+  assert.equal(new Set(m.reviewerIds).size, 2);
+  const studio = await get();
+  for (const [i, s] of m.steps.entries()) {
+    assert.deepEqual(s.dependsOn, i >= 3 ? [i - 3] : []);
+    const author = initial.agents.find(a => a.id === s.agentId).name;
+    const [work, revise] = calls.filter(c => c.input.current?.index === i + 1);
+    assert.equal(work.phase, 'work');
+    assert.equal(work.name, author);
+    assert.deepEqual(work.input.previous.map(x => x.result), s.dependsOn.map(n => '初稿' + (n + 1)));
+    assert.equal(revise.phase, 'revise');
+    assert.equal(revise.name, author);
+    assert.equal(revise.input.current.result, s.originalResult);
+    assert.equal(revise.input.reviews.length, m.reviews.filter(r => r.changes.some(c => c.index === i)).length);
+    assert.ok(s.finishedAt && s.revisedAt && s.originalNote && s.note !== s.originalNote);
+    assert.equal(s.originalResult, '初稿' + (i + 1));
+    assert.equal(s.result, '定稿' + (i + 1));
+    assert.equal(studio.tasks.find(x => x.id === s.taskId).result, s.result);
+  }
+  for (const r of calls.filter(c => c.phase === 'review')) {
+    assert.deepEqual(r.input.steps.map(s => s.result), m.steps.map(s => s.originalResult));
+    assert.deepEqual(r.input.reviews, []);
+  }
+  assert.equal(calls.at(-1).input.reviews.length, 2);
+  assert.deepEqual(calls.at(-1).input.steps.map(x => x.result), m.steps.map(s => s.result));
+  const room = studio.rooms.find(r => r.id === m.roomId);
+  const messages = room.messages.filter(x => x.missionId === id);
+  assert.ok(messages.length <= 10);
+  assert.ok(messages.some(x => x.kind === 'handoff' && x.eventId));
+  assert.ok(m.reviews.every(r => messages.some(x => x.text.includes(r.comment))));
+  assert.ok(messages.some(x => x.text.includes('已补充第')));
+  assert.equal((await post(payload)).id, id);
+  assert.equal(calls.length, 28);
+  const reopened = await call(owner, null, 200, await createStore(dir).init());
+  assert.deepEqual(reopened.studio.missions[0], m);
+});
+
+test('无效预算和超限拆解在下一笔请求前拦截，单项上限可缩至六次', async t => {
+  const { external, post, calls, waitFor, plan } = await collaboration(t, 2);
+  for (const maxCalls of [null, 5, 29, 7.5, '16']) await post({ ...external, maxCalls }, 422);
+  await post({ ...external, collaborative: 'true' }, 422);
+  assert.equal(calls.length, 0);
+  const { id } = await post({ ...external, maxCalls: 6 });
+  const failed = await waitFor(id, 'failed');
+  assert.equal(failed.maxSteps, 1);
+  assert.equal(failed.resumeCalls, 6);
+  assert.equal(failed.calls, 1);
+  assert.equal(failed.tokens, 17);
+  assert.equal(failed.steps.length, 0);
+  plan.pop();
+  await post({ action: 'missionResume', id, allowExternal: true, maxCalls: 6 });
+  const m = await waitFor(id, 'done');
+  assert.equal(m.steps.length, 1);
+  assert.equal(m.calls, 7);
+  assert.equal(m.budgetEnd, 7);
+  assert.equal(calls.length, 7);
+});
+
+test('并行响应乱序且有一份无效时保留其他稿件与全部用量，续跑只补缺失的工作', async t => {
+  const env = await collaboration(t);
+  const { external, post, calls, waitFor, ws } = env;
+  env.beforeReply = async ({ phase, input }, output) => {
+    if (phase === 'work' && input.current.index === 1) output.result = '';
+    if (phase === 'work' && input.current.index === 2) await new Promise(resolve => setTimeout(resolve, 15));
+  };
+  const { id } = await post(external);
+  const failed = await waitFor(id, 'failed');
+  assert.equal(failed.maxCalls, 16);
+  assert.equal(failed.maxSteps, 6);
+  assert.equal(failed.resumeCalls, 7);
+  assert.equal(failed.calls, 4);
+  assert.equal(failed.tokens, 68);
+  assert.equal(ws.usedTokens, 68);
+  assert.deepEqual(failed.steps.map(s => s.result), [undefined, '初稿2', '初稿3']);
+  assert.deepEqual(failed.activeIds, []);
+  const resume = { action: 'missionResume', id, maxCalls: 7, requestId: randomUUID() };
+  await post(resume, 409);
+  await post({ ...resume, allowExternal: true, maxCalls: 6 }, 422);
+  assert.equal(calls.length, 4);
+  env.beforeReply = null;
+  await post({ ...resume, allowExternal: true });
+  const done = await waitFor(id, 'done');
+  assert.equal(done.tokens, 11 * 17);
+  assert.equal(done.calls, 11);
+  assert.deepEqual(done.steps.map(s => s.taskId), failed.steps.map(s => s.taskId));
+  assert.deepEqual(calls.slice(4).filter(c => c.phase === 'work').map(c => c.input.current.index), [1]);
+  await post({ ...resume, allowExternal: true });
+  assert.equal(calls.length, 11);
+});
+
+test('同批互审一人失败，重启后只补缺少的审稿；修订或汇总失败也从各自的断点继续', async t => {
+  const env = await collaboration(t, 2);
+  const { post, waitFor, calls, dir, store, external } = env;
+  const failOnce = new Set(['review', 'revise', 'summary']);
+  env.beforeReply = async ({ phase }) => {
+    if (failOnce.delete(phase)) throw new Error('模拟断线');
+  };
+  const { id } = await post(external);
+  const resume = { action: 'missionResume', id, allowExternal: true };
+  const review = await waitFor(id, 'failed');
+  assert.equal(review.phase, 'review');
+  assert.equal(review.reviews.length, 1);
+  assert.equal(review.resumeCalls, 4);
+  const reopened = await createStore(dir).init();
+  store.db = reopened.db;
+  await post({ ...resume, maxCalls: 4 });
+  const revise = await waitFor(id, 'failed');
+  assert.equal(revise.phase, 'revise');
+  assert.equal(revise.reviews.length, 2);
+  assert.equal(revise.steps.filter(s => s.revisedAt).length, 1);
+  assert.equal(revise.resumeCalls, 2);
+  assert.equal(calls.filter(c => c.phase === 'review').length, 3);
+  assert.equal(calls.filter(c => c.phase === 'review').at(-1).input.reviews.length, 1);
+  await post({ ...resume, maxCalls: 2 });
+  const summary = await waitFor(id, 'failed');
+  assert.equal(summary.phase, 'summary');
+  assert.equal(summary.resumeCalls, 1);
+  assert.ok(summary.steps.every(s => s.revisedAt && s.originalResult !== s.result));
+  await post({ ...resume, maxCalls: 1 });
+  const done = await waitFor(id, 'done');
+  assert.equal(done.calls, 11);
+  assert.equal(done.tokens, 8 * 17);
+  assert.deepEqual(done.steps, summary.steps);
+  assert.deepEqual(done.reviews, summary.reviews);
+  assert.equal(calls.filter(c => c.phase === 'revise').length, 3);
+  assert.equal(calls.filter(c => c.phase === 'summary').length, 2);
+});
+
+test('停止时中止同批所有请求，迟到响应不回写，续跑遇到两份通过意见直接汇总', { timeout: 6000 }, async t => {
+  const env = await collaboration(t);
+  const { external, post, get, waitFor, calls } = env;
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const started = new Promise(resolve => { entered = resolve; });
+  t.after(release);
+  env.beforeReply = async ({ phase }) => {
+    if (phase === 'work') {
+      entered();
+      await gate;
+    }
+  };
+  const { id } = await post(external);
+  await started;
+  const running = (await get()).missions[0];
+  assert.equal(running.phase, 'work');
+  assert.deepEqual(running.activeIndexes, [0, 1, 2]);
+  assert.deepEqual(running.activeIds, running.steps.map(s => s.agentId));
+  assert.equal(running.activeId, running.activeIds[0]);
+  assert.equal(calls.length, 4);
+  await post({ action: 'missionStop', id });
+  assert.ok(calls.slice(1).every(c => c.signal.aborted));
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  const stopped = await waitFor(id, 'stopped');
+  assert.deepEqual(stopped.activeIds, []);
+  assert.ok(stopped.steps.every(s => !s.result));
+  assert.equal(stopped.resumeCalls, 9);
+  env.beforeReply = async ({ phase }, output) => {
+    if (phase === 'review') output.changes = [];
+  };
+  await post({ action: 'missionResume', id, allowExternal: true, maxCalls: 9 });
+  const done = await waitFor(id, 'done');
+  assert.equal(done.calls, 10);
+  assert.equal(done.reviews.length, 2);
+  assert.ok(done.steps.every(s => !s.revisedAt && s.originalResult === s.result));
+  assert.ok(!calls.some(c => c.phase === 'revise'));
+});
+
+test('并行调用按已预留的额度逐项检查，不能借同批并发突破预算', async t => {
+  const env = await collaboration(t);
+  const { ws, external, waitFor, post, calls } = env;
+  env.beforeReply = async ({ phase }) => {
+    if (phase === 'plan') ws.quotaTokens = 7000;
+  };
+  const { id } = await post(external);
+  const failed = await waitFor(id, 'failed');
+  assert.match(failed.error, /额度/);
+  assert.equal(calls.length, 2);
+  assert.equal(failed.calls, 2);
+  assert.equal(failed.tokens, 34);
+  assert.equal(failed.steps.filter(s => s.result).length, 1);
+});
+
+test('总任务群最后十个位置保留给团队，已满时可先存档，外部限速在请求前生效', async t => {
+  const env = await collaboration(t);
+  const { external, post, store, get, waitFor, calls } = env;
+  await post({ action: 'team', leadId: external.leadId, teamName: '容量测试' });
+  const room = store.db.studios[0].studio.rooms.find(r => r.main && r.projectId === external.projectId);
+  room.messages = Array.from({ length: 490 }, (_, i) => ({ id: 'test_' + i, text: '本地占位消息' }));
+  env.beforeReply = async ({ phase }) => {
+    if (phase === 'plan') await post({ action: 'send', id: room.id, text: '另一条消息', agentId: external.leadId }, 409);
+  };
+  const { id } = await post(external);
+  await waitFor(id, 'done');
+  assert.equal((await get()).rooms.find(r => r.id === room.id).messages.length, 500);
+  await post(external, 409);
+  await post({ action: 'archiveMessages', id: room.id });
+  const before = calls.length;
+  const m = store.db.studios[0].studio.missions[0];
+  m.callTimes = Array(36).fill(new Date().toISOString());
+  const next = await post(external);
+  const failed = await waitFor(next.id, 'failed');
+  assert.match(failed.error, /每分钟/);
+  assert.equal(failed.calls, 0);
+  assert.equal(calls.length, before);
+  assert.ok((await get()).rooms.some(r => r.frozen && r.messages.length === 500));
+});
+
+test('在并行步骤中途重启，已提交的稿件保留，未完成的看板任务不再假装执行', { timeout: 6000 }, async t => {
+  const env = await collaboration(t);
+  const { dir, owner, call, store, get, post, waitFor, external, calls } = env;
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const paused = new Promise(resolve => { entered = resolve; });
+  t.after(release);
+  env.beforeReply = async ({ phase, input }) => {
+    if (phase === 'work' && input.current.index !== 1) {
+      entered();
+      await gate;
+    }
+  };
+  const { id } = await post(external);
+  await paused;
+  await new Promise(resolve => setImmediate(resolve));
+  const running = (await get()).missions[0];
+  assert.deepEqual(running.activeIndexes, [1, 2]);
+  const restart = path.join(dir, 'reopened');
+  fs.mkdirSync(restart);
+  fs.copyFileSync(path.join(dir, 'marvis.json'), path.join(restart, 'marvis.json'));
+  await post({ action: 'missionStop', id });
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  const recovered = await createStore(restart).init();
+  const unchanged = structuredClone(recovered.db.studios);
+  const { studio } = await call(owner, null, 200, recovered);
+  const m = studio.missions[0];
+  assert.equal(m.status, 'interrupted');
+  assert.equal(m.resumeCalls, 8);
+  assert.deepEqual(m.activeIds, []);
+  assert.deepEqual(studio.tasks.filter(x => x.missionId === id).map(x => x.status), ['done', 'todo', 'todo']);
+  assert.deepEqual(recovered.db.studios, unchanged);
+  assert.equal(calls.length, 4);
+  store.db = recovered.db;
+  env.beforeReply = null;
+  await post({ action: 'missionResume', id, maxCalls: 8 }, 409);
+  await post({ action: 'missionResume', id, allowExternal: true, maxCalls: 8 });
+  const done = await waitFor(id, 'done');
+  assert.equal(done.calls, 12);
+  assert.deepEqual(calls.slice(4).filter(c => c.phase === 'work').map(c => c.input.current.index), [2, 3]);
 });

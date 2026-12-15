@@ -307,3 +307,35 @@ dialog:has(.missionDetail){max-width:min(780px,calc(100vw - 28px))}
   .missionDetail .report{padding:12px}
 }
 @media(max-width:365px){.missionBar small{display:none}}
+
+/* 工作阶段与审稿记录 */
+.visitorLine,.budget,.peer{border:1px solid #e2e0f0;background:#f7f6fc;border-radius:12px;padding:12px}
+.visitorLine{display:flex;align-items:center;gap:8px;margin-bottom:16px;padding:10px 12px}
+.visitorLine b,.peer b{color:#423873}.visitorLine small{display:block}
+.visitorLine .outline{font-size:13px;white-space:nowrap}
+.budget .field{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.budget .field select{width:auto;margin:0;flex:1;max-width:210px}
+.budget .hint,.peer p{margin-top:8px}
+#keyForm .check{font-size:14px;gap:8px}#keyForm input[type=checkbox]{width:17px;height:17px;accent-color:#5949a2}
+.workingFaces{display:flex;isolation:isolate;flex:none;align-items:center}
+.workingFaces img.smallPic{border:2px solid white;box-sizing:content-box;border-radius:11px}
+.workingFaces img+img{margin-left:-11px}
+.progressPhases{display:flex;gap:4px;margin:14px 0 8px}
+.progressPhases span{border-radius:5px;font-size:13px;line-height:28px;text-align:center;flex:1;background:#efeff4;color:#676579}
+.progressPhases .passed{color:#16604b;background:#e2f4ed}
+.progressPhases .here{color:white;background:var(--purple)}
+.flowCaption{color:#5b566e;margin-bottom:10px;font-size:13px;overflow-wrap:anywhere}
+.peer{margin-bottom:10px;overflow-wrap:anywhere;line-height:1.65}
+.peer .suggestion{background:white;border-radius:7px;padding:9px}
+.missionSide .peer p{font-size:13px}
+.missionSide .step{padding:10px}.missionSide .step .line{align-items:flex-start}
+.step.executing small{color:#5541a0;font-weight:650}
+.studio-art-room .studio-seat.onTask .studio-name{box-shadow:0 0 0 2px #35b886,0 2px 7px #117e6550}
+@media(max-width:580px){
+  .workingFaces img.smallPic{width:23px;height:23px}
+  .workingFaces img+img{margin-left:-14px}
+  .missionBar.running small{display:none}
+  .visitorLine .outline{font-size:12px;padding:7px}
+  .visitorLine .outline svg{display:none}.visitorLine small{font-size:11px}
+  .budget .field{display:block}.budget .field select{width:100%;max-width:100%;margin-top:6px}
+}

@@ -55,8 +55,11 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   for (const file of ['server.js', 'engine.js', 'lib', 'public', 'marvis']) {
     fs.cpSync(path.resolve(__dirname, '..', file), path.join(root, file), { recursive: true });
   }
+  // 即使鉴权回归，测试子进程也不能带着测试凭据请求真实模型。
+  fs.writeFileSync(path.join(root, 'offline.cjs'),
+    "globalThis.fetch = () => { throw Error('HTTP_TEST_FORBIDS_PROVIDER_FETCH'); };\n");
   async function start() {
-    child = spawn(process.execPath, ['server.js'], {
+    child = spawn(process.execPath, ['--require', './offline.cjs', 'server.js'], {
       cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
       env: { HOME: root, HOST: '127.0.0.1', PORT: '0', OFFICE_PORT: '0', DATA_DIR: data, LOG_REQUESTS: '1' }
     });
@@ -137,6 +140,10 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   }
   await configure(setup, 401, local, anon);
   await configure({ scope, key: secret }, 403, local, student);
+  await configure({ scope, key: secret, remember: true }, 403, local, student);
+  const proxy = { ...local, 'X-Forwarded-Host': new URL(origin).host };
+  await configure({ ...setup, remember: true }, 403, proxy);
+  await configure({ scope: ownerScope, clear: true, forget: true }, 403, proxy);
   await configure(null, 405);
   await configure(setup, 415, { ...local, 'Content-Type': 'text/plain;application/json' });
   const cookie = auth.headers.get('set-cookie').split(';')[0];
@@ -169,13 +176,26 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
     assert.equal((await configure({ ...setup, scope: attemptedScope }, 409)).code, 'SCOPE_MISMATCH');
   }
   for (const invalid of [{ ...setup, clear: true }, { ...setup, key: secret + '\n' },
-    { ...setup, key: {} }, { scope: ownerScope, clear: false }]) await configure(invalid, 422);
+    { ...setup, remember: 'true' }, { ...setup, forget: true }, { ...setup, key: {} },
+    { scope: ownerScope, clear: true, remember: true }, { scope: ownerScope, clear: false }]) await configure(invalid, 422);
   assert.deepEqual(await configure(setup, 200), { source: 'temporary', scope: ownerScope });
   assert.deepEqual(await configure({ scope: ownerScope, clear: true }, 200), { source: '', scope: ownerScope });
   await configure(setup, 200);
   const configured = await owner(route, null, 200);
   safe(configured);
   assert.equal(configured.deepseek.source, 'temporary');
+  assert.equal(configured.deepseek.remembered, false);
+  assert.equal(typeof configured.deepseek.canRemember, 'boolean');
+  const offline = await owner(route, null, 200, false, proxy);
+  assert.deepEqual(offline.deepseek, { source: '', remembered: false, canRemember: false });
+  assert.equal(offline.models.find(m => m.id === 'studio_deepseek').available, false);
+  const project = configured.studio.projects[0];
+  const mission = { action: 'missionStart', provider: 'deepseek', goal: '校对集合点',
+    projectId: project.id, leadId: project.agentIds[0], scope: ownerScope, version: 0, allowExternal: true };
+  for (const headers of [proxy, {}, { Origin: 'https://site.example.test' }]) {
+    await owner(route, { ...mission, requestId: randomUUID() }, 409, false, headers);
+  }
+  assert.equal((await owner(route, null, 200)).studio.missions.length, 0);
   await student(events, {}, 405);
   // URL 提供其他账号的标识也只能订阅自己。严格比较整个事件，确保没有聊天和个人资料。
   const a = await subscribe(student, events + '?scope=' + ownerScope + '&userId=' + ownerUser.id);
@@ -208,6 +228,16 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   const own = await owner(route, { action: 'task', title: '独立任务', version: 0 }, 200);
   assert.equal(own.scope, ownerScope);
   assert.deepEqual(await b.next(), { version: 1, scope: ownerScope });
+  const lead = configured.studio.agents.find(a => a.id === project.agentIds[0]);
+  const room = configured.studio.rooms.find(r => r.projectId === project.id && r.main);
+  const updated = await owner(route, { ...lead, action: 'agent', scope: ownerScope, modelId: 'studio_deepseek',
+    version: 1, requestId: randomUUID() }, 200, false, local);
+  assert.deepEqual(await b.next(), { version: 2, scope: ownerScope });
+  for (const headers of [proxy, {}, { Origin: 'https://site.example.test' }]) {
+    await owner(route, { action: 'send', scope: ownerScope, agentId: lead.id, id: room.id, text: '整理清单',
+      version: 2, requestId: randomUUID(), allowExternal: true }, 503, false, headers);
+  }
+  assert.deepEqual((await owner(route, null, 200)).studio, updated.studio);
   await owner(prefix + 'auth/logout', {}, 200);
   assert.equal(await b.next(), null);
   await owner(events, null, 401);

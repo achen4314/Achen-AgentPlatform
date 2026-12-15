@@ -353,19 +353,21 @@ function canViewStudio(user) {
   return user && user.status !== 'disabled' && ['owner', 'developer', 'member', 'viewer'].includes(user.role) &&
     store.db.workspaces.some(w => w.id === user.workspaceId);
 }
-// 临时密钥只接受从本机页面直接发往本机监听端口的同源请求。代理上报的客户端 IP 不作为依据。
+// 配置和调用模型均要求直接本机连接。GET 可能不带 Origin，任何写入都必须精确同源。
 function localSecretRequest(req) {
   const { remoteAddress, localAddress, localPort, encrypted } = req.socket;
   const loopback = ip => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
   if (!loopback(remoteAddress) || !loopback(localAddress)) return false;
   if (Object.keys(req.headers).some(name =>
-    /^(?:forwarded|x-forwarded(?:-.*)?|via|proxy-connection|x-real-ip|x-client-ip|true-client-ip|cf-connecting-ip|x-original-host|x-envoy-.*)$/.test(name))) return false;
-  if (req.headersDistinct?.host?.length !== 1 || req.headersDistinct?.origin?.length !== 1) return false;
+    /^(?:forwarded|x-forwarded(?:-.*)?|via|proxy-connection|x-real-ip|x-client-ip|true-client-ip|cf-.*|x-original-host|x-envoy-.*)$/.test(name))) return false;
+  if (req.headersDistinct?.host?.length !== 1) return false;
+  if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return false;
   const port = localPort === (encrypted ? 443 : 80) ? '' : ':' + localPort;
   const host = req.headers.host.toLowerCase();
   if (!['127.0.0.1', 'localhost', '[::1]'].some(name => host === name + port)) return false;
   const origin = (encrypted ? 'https://' : 'http://') + host;
-  return req.headers.origin === origin && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin');
+  if (req.method === 'GET' && req.headers.origin === undefined) return true;
+  return req.headersDistinct.origin?.length === 1 && req.headers.origin === origin;
 }
 function streamStudio(req, res, user) {
   const { workspaceId, id: userId } = user;
@@ -651,20 +653,26 @@ async function handle(req, res, url, helpers) {
       if (method !== 'POST') return send(405, { error: '配置仅支持 POST' });
       if (!canViewStudio(user) || user.role !== 'owner') return send(403, { error: '仅工作区所有者可配置密钥' });
       if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') return send(415, { error: '请使用 JSON 设置密钥' });
-      if (!localSecretRequest(req)) return send(403, { error: '请在本机直接打开工作台设置临时密钥，不要通过代理' });
+      if (!localSecretRequest(req)) return send(403, { error: '请在本机直接打开工作台设置密钥，不要通过代理' });
       const scope = sha256(studioAccount(user)).slice(0, 16);
       if (body?.scope !== scope) return send(409, { code: 'SCOPE_MISMATCH', error: '请刷新后核对登录账号', scope });
-      if (u.search || Object.keys(body).length !== 2 || !(body.clear === true || typeof body.key === 'string')) {
-        return send(422, { error: '请提交密钥或清除临时配置' });
+      const fields = Object.keys(body);
+      const setting = typeof body.key === 'string' && fields.every(k => ['scope', 'key', 'remember'].includes(k)) &&
+        (body.remember === undefined || typeof body.remember === 'boolean');
+      const clearing = body.clear === true && fields.every(k => ['scope', 'clear', 'forget'].includes(k)) &&
+        (body.forget === undefined || typeof body.forget === 'boolean');
+      if (u.search || !(setting || clearing)) {
+        return send(422, { error: '请提交密钥或清除配置' });
       }
       try {
-        if (body.clear === true) deepseek.clear(user);
-        else deepseek.configure(user, body.key);
+        if (clearing) await deepseek.clear(user, { forget: body.forget });
+        else await deepseek.configure(user, body.key, { remember: body.remember });
         return send(200, { scope, source: deepseek.source(user) });
       } catch (e) {
         // 不把凭据、原始请求或底层异常交给通用日志和错误响应。
         if (e.code === 'DEEPSEEK_INVALID_KEY') return send(422, { error: '密钥格式无效，请直接粘贴 DeepSeek API Key' });
-        return send(500, { error: '临时密钥设置失败，请重新核对' });
+        if (e.code === 'DEEPSEEK_KEYCHAIN') return send(503, { error: '无法访问登录钥匙串，请检查本机开发工具和钥匙串解锁状态。' });
+        return send(500, { error: '密钥设置失败，请重新核对' });
       }
     }
     if (pathname === '/api/marvis/studio' || pathname === '/api/marvis/studio/events') {
@@ -683,12 +691,13 @@ async function handle(req, res, url, helpers) {
         return send(409, { code: 'SCOPE_MISMATCH', error: '登录账号已切换，请刷新工作台后重试', scope });
       }
       const notify = () => studioStreams.get(account)?.forEach(push => push());
+      const provider = localSecretRequest(req) ? deepseek : deepseek.restricted;
       return await studio.handle({
-        store, user, pathname, method, body, notify,
+        store, user, pathname, method, body, notify, deepseek: provider,
         send(status, result) {
           if (status < 200 || status >= 300) return send(status, result);
           if (method === 'POST') notify();
-          return send(status, { ...result, scope });
+          return send(status, { ...result, scope, deepseek: provider.info(user) });
         }
       });
     }

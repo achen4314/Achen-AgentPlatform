@@ -13,8 +13,12 @@ if (process.argv[2] !== '--isolated') {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'achen-ds-test-')));
   try {
     fs.mkdirSync(path.join(dir, 'marvis'));
-    fs.copyFileSync(path.join(__dirname, '..', 'marvis', 'deepseek.js'), path.join(dir, 'marvis', 'deepseek.js'));
-    execFileSync(process.execPath, [__filename, '--isolated'], {
+    for (const file of ['deepseek.js', 'deepseek-client.js', 'keychain.js', 'keychain.m']) {
+      fs.copyFileSync(path.join(__dirname, '..', 'marvis', file), path.join(dir, 'marvis', file));
+    }
+    const args = [__filename, '--isolated'];
+    if (process.argv.includes('--keychain')) args.push('--keychain');
+    execFileSync(process.execPath, args, {
       cwd: dir, env: { HOME: dir, TEST_DEEPSEEK_DIR: dir }, stdio: 'inherit'
     });
   } finally {
@@ -132,6 +136,35 @@ test('官方非流式 JSON 协议、消息白名单、用户摘要及真实用�
   assert.equal(second.response_format, undefined);
 });
 
+test('浏览器直连无需 Node 或站点存储，密钥只放进官方接口鉴权头', async () => {
+  const context = { module: {}, fetch: global.fetch, AbortSignal };
+  const code = fs.readFileSync(path.join(dir, 'marvis', 'deepseek-client.js'), 'utf8');
+  require('node:vm').runInNewContext(code, context);
+  const { model, cleanKey, invoke } = context.module.exports;
+  const userId = randomUUID();
+  const args = { key, userId, messages, json: true, baseUrl: 'https://site.example.test' };
+  assert.equal(model.id, ds.model.id);
+  assert.ok(cleanKey(' ' + key + ' ') === key);
+  assert.equal((await invoke(args)).tokens, 13);
+  const { url, opts } = calls[0];
+  assert.equal(url, 'https://api.deepseek.com/chat/completions');
+  assert.equal(opts.credentials, 'omit');
+  assert.equal(opts.referrerPolicy, 'no-referrer');
+  assert.equal(opts.redirect, 'error');
+  assert.equal(opts.cache, 'no-store');
+  assert.equal(JSON.parse(opts.body).user_id, userId);
+  assert.ok(!opts.body.includes(key));
+  assert.ok(opts.headers.Authorization === 'Bearer ' + key);
+  for (const bad of [{ key: 'Bearer ' + key }, { userId: key }, { userId: 'x@example.test' },
+    { messages: [{ role: 'user', content: 'JSON ' + key }] }]) {
+    await assert.rejects(invoke({ ...args, ...bad }), { status: 422 });
+  }
+  assert.equal(calls.length, 1);
+  respond = () => new Response(key, { status: 401 });
+  await assert.rejects(invoke(args), e => e.code === 'DEEPSEEK_HTTP_401' && !e.message.includes(key));
+  assert.equal(calls.length, 2);
+});
+
 test('非法输入在发起网络请求前拒绝，保留已有配置', async () => {
   ds.configure(owner, key);
   for (const bad of ['', '   ', {}, null, key + '\r\n', 'Bearer ' + key]) {
@@ -194,5 +227,67 @@ test('取消和 60 秒超时都不自动重试，也不暴露异常详情', asyn
     assert.equal(calls.length, 1);
   } finally {
     AbortSignal.timeout = old;
+  }
+});
+
+test('代理能力拒绝使用本机密钥，钥匙串写入失败不会丢失临时配置', async t => {
+  ds.configure(owner, key);
+  const vault = require(path.join(dir, 'marvis', 'keychain.js'));
+  const inspect = t.mock.method(vault, 'inspect', () => ({ canRemember: true, remembered: false }));
+  t.mock.method(vault, 'store', async () => { throw Object.assign(Error('模拟拒绝'), { code: 'DEEPSEEK_KEYCHAIN' }); });
+  const read = t.mock.method(vault, 'read', async () => key);
+  assert.deepEqual(ds.restricted.info(owner), { source: '', canRemember: false, remembered: false });
+  assert.equal(ds.restricted.available(owner), false);
+  await assert.rejects(ds.restricted.invoke({ user: owner, messages }), { status: 403 });
+  assert.equal(inspect.mock.callCount(), 0);
+  await assert.rejects(ds.configure(owner, randomUUID(), { remember: true }), { code: 'DEEPSEEK_KEYCHAIN' });
+  assert.equal(ds.source(owner), 'temporary');
+  ds.clear(owner);
+  inspect.mock.mockImplementation(() => ({ canRemember: true, remembered: true }));
+  assert.deepEqual(ds.info(owner), { source: 'keychain', canRemember: true, remembered: true });
+  assert.equal(read.mock.callCount(), 0);
+  await request();
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(calls.length, 1);
+});
+
+// 显式选择时才在本机登录钥匙串创建随机测试项。只通过管道传输随机值，网络始终模拟。
+if (process.argv.includes('--keychain')) test('macOS 登录钥匙串跨进程读取、替换、隔离、删除', async () => {
+  const user = { ...owner, id: randomUUID(), workspaceId: randomUUID(), createdAt: new Date().toISOString() };
+  assert.deepEqual(ds.info(user), { source: '', canRemember: true, remembered: false });
+  const childCode = `
+    const { user, expected } = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+    const ds = require('./marvis/deepseek');
+    const check = require('node:assert/strict');
+    check.equal(ds.source(user), expected ? 'keychain' : '');
+    let used = false;
+    global.fetch = async (url, opts) => {
+      used = opts.headers.Authorization === 'Bearer ' + expected;
+      return Response.json({choices:[{message:{content:'ok'},finish_reason:'stop'}],
+        usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2}});
+    };
+    if (expected) ds.invoke({ user, messages:[{role:'user',content:'test'}] })
+      .then(() => check.ok(used)).catch(()=>{process.exitCode = 1;});
+  `;
+  const verify = expected => execFileSync(process.execPath, ['-e', childCode], {
+    cwd: dir, env: { HOME: dir }, input: JSON.stringify({ user, expected }), timeout: 10000, stdio: ['pipe', 'ignore', 'inherit']
+  });
+  try {
+    await ds.configure(user, key, { remember: true });
+    assert.deepEqual(ds.info(user), { source: 'keychain', canRemember: true, remembered: true });
+    assert.equal(ds.source({ ...user, workspaceId: randomUUID() }), '');
+    assert.equal(ds.source({ ...user, id: randomUUID() }), '');
+    assert.equal(ds.source({ ...user, createdAt: 'other' }), '');
+    verify(key);
+    ds.configure(user, randomUUID());
+    assert.deepEqual(ds.info(user), { source: 'temporary', canRemember: true, remembered: true });
+    ds.clear(user);
+    assert.equal(ds.source(user), 'keychain');
+    const replacement = randomUUID();
+    await ds.configure(user, replacement, { remember: true });
+    verify(replacement);
+  } finally {
+    await ds.clear(user, { forget: true });
+    verify('');
   }
 });

@@ -1477,10 +1477,12 @@
       }
       const actions={
         life,adjust,redraw:()=>paint(lastFrame[track]),
-        setWorker(id){
+        setWorker(ids){
           // 只改变现场显示。工作结束后恢复工牌状态，不中断已经排队的交流。
           for(const seat of seats){
-            const value=id===seat.id?'working':seat.member.status;
+            const onTask=ids.includes(seat.id);
+            seat.card.classList.toggle('onTask',onTask);
+            const value=onTask?'working':seat.member.status;
             if(!Object.hasOwn(states,value)||value===seat.status)continue;
             seat.status=value;
             life.byId(seat.id).status=value;
