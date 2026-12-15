@@ -1,6 +1,6 @@
 /* 仅缓存训练工作台的公共资源。账号、邀请码、接口和其他应用不进入缓存。 */
-const CACHE = 'achen-workbench-v3';
-const SHELL = ['/workbench', '/workbench.css', '/workbench.js', '/studio-art.js', '/manifest.webmanifest', '/achen.svg', '/workbench-icon.svg'];
+const CACHE = 'achen-workbench-v4';
+const SHELL = ['/workbench', '/workbench.css', '/workbench.js', '/studio-art.js', '/studio-life.js', '/studio-life.css', '/studio-equipment.js', '/manifest.webmanifest', '/achen.svg', '/workbench-icon.svg'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

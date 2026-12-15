@@ -343,6 +343,63 @@ function verifyKey(plain) {
   return store.db.apiKeys.find(k => k.hash === sha256(plain) && !k.revokedAt);
 }
 
+// scope 用于识别账号切换。隔离、订阅与查找始终使用完整的工作区和用户 ID。
+const studioStreams = new Map();
+function studioAccount(user) {
+  return JSON.stringify([user.workspaceId, user.id]);
+}
+function canViewStudio(user) {
+  return user && user.status !== 'disabled' && ['owner', 'developer', 'member', 'viewer'].includes(user.role) &&
+    store.db.workspaces.some(w => w.id === user.workspaceId);
+}
+function streamStudio(req, res, user) {
+  const { workspaceId, id: userId } = user;
+  const account = studioAccount(user);
+  const scope = sha256(account).slice(0, 16);
+  const streams = studioStreams.get(account) || new Set();
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store, no-transform',
+    'Connection': 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  let lastVersion, timer, closed = false, lastWrite = 0;
+  function close() {
+    if (closed) return;
+    closed = true;
+    clearInterval(timer);
+    streams.delete(push);
+    if (!streams.size) studioStreams.delete(account);
+    if (!res.destroyed && !res.writableEnded) res.end();
+  }
+  function push() {
+    if (closed) return;
+    try {
+      const current = sessionUser(req);
+      if (res.destroyed || res.writableEnded || !canViewStudio(current) ||
+          current.id !== userId || current.workspaceId !== workspaceId) return close();
+      // 慢连接等待缓冲区排空后只推送最新版本，避免在内存里累计推送队列。
+      if (res.writableNeedDrain) return;
+      const entry = store.db.studios?.find(s => s.userId === userId && s.workspaceId === workspaceId);
+      const version = entry?.studio.version ?? 0;
+      if (version !== lastVersion) {
+        res.write('data: ' + JSON.stringify({ version, scope }) + '\n\n');
+        lastVersion = version;
+      } else if (Date.now() - lastWrite >= 15000) res.write(': ping\n\n');
+      else return;
+      lastWrite = Date.now();
+    } catch { close(); }
+  }
+  res.once('close', close);
+  res.once('error', close);
+  streams.add(push);
+  studioStreams.set(account, streams);
+  // 每次写入主动通知。即使没有写入，也需及时回收已登出、过期或失去权限的连接。
+  timer = setInterval(push, 1000);
+  timer.unref();
+  push();
+}
+
 /* SSE：轮询运行记录并推送增量，避免同步接口长时间阻塞。 */
 function streamRun(req, res, workspaceId, runId) {
   const run = store.db.runs.find(r => r.id === runId && r.workspaceId === workspaceId);
@@ -556,7 +613,8 @@ async function handle(req, res, url, helpers) {
     if (!user) return send(401, { error: '未登录或会话已过期' });
     /* 学员端只开放自己的运行与训练；控制面、模型、成员、自动化等一律不开放。 */
     if (user.role === 'member') {
-      const allowed = pathname === '/api/marvis/studio' || pathname === '/api/marvis/workbench' ||
+      const allowed = pathname === '/api/marvis/studio' || pathname === '/api/marvis/studio/events' ||
+        pathname === '/api/marvis/workbench' ||
         pathname === '/api/marvis/workbench/knowledge' ||
         pathname === '/api/marvis/runs' ||
         /^\/api\/marvis\/runs\/[\w-]+$/.test(pathname) ||
@@ -571,9 +629,29 @@ async function handle(req, res, url, helpers) {
     }
     const ws = store.db.workspaces.find(w => w.id === user.workspaceId);
 
-    if (pathname === '/api/marvis/studio') {
+    if (pathname === '/api/marvis/studio' || pathname === '/api/marvis/studio/events') {
       res.setHeader('Cache-Control', 'no-store');
-      return await studio.handle({store, user, pathname, method, body, send});
+      if (!canViewStudio(user)) return send(403, { error: '无权访问工作台' });
+      if (pathname === '/api/marvis/studio/events') {
+        if (method !== 'GET') return send(405, { error: '版本订阅仅支持 GET' });
+        return streamStudio(req, res, user);
+      }
+      const account = studioAccount(user);
+      const scope = sha256(account).slice(0, 16);
+      // 同源标签页共享 Cookie。旧页面可能还在编辑上个账号的草稿，必须在写入和调用模型前拦截。
+      // 旧版非浏览器调用方可不传 scope，任何调用方一旦携带 scope 就必须与当前登录会话一致。
+      const browser = req.headers.origin || req.headers['sec-fetch-site'] || req.headers.referer;
+      if (method === 'POST' && (browser || body?.scope !== undefined) && body?.scope !== scope) {
+        return send(409, { code: 'SCOPE_MISMATCH', error: '登录账号已切换，请刷新工作台后重试', scope });
+      }
+      return await studio.handle({
+        store, user, pathname, method, body,
+        send(status, result) {
+          if (status < 200 || status >= 300) return send(status, result);
+          if (method === 'POST') studioStreams.get(account)?.forEach(push => push());
+          return send(status, { ...result, scope });
+        }
+      });
     }
     if (pathname === '/api/marvis/bootstrap' && method === 'GET') return send(200, bootstrap(user));
 

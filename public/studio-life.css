@@ -1,0 +1,29 @@
+/* 只作用于像素房间，三个工作台共享。 */
+.studio-art-room{container-type:inline-size}
+.studio-art-room canvas{cursor:crosshair}
+.studio-art-room button.room-cat,.studio-art-room button.room-cat:hover{position:absolute;bottom:0;min-height:0;min-width:0;background:transparent;padding:0;box-shadow:none;border:0;cursor:grab}
+.studio-art-room button.room-cat:active{cursor:grabbing}
+.studio-art-room button.room-cat:focus-visible{outline:2px solid #8658a4;outline-offset:-2px}
+.studio-art-room .studio-seat[data-away=true]{z-index:5}
+.studio-art-room .studio-seat[data-away=true] .studio-name{background:#fffdf2;color:#44324b;max-width:100%;font-size:min(13px,3.2cqw)!important}
+.studio-art-room .studio-seat[data-away=true][aria-pressed=true] .studio-name{color:white;background:#564297}
+.studio-art-room .studio-seat[data-away=true] .studio-name i{display:none}
+.studio-art-room button.room-gear{position:absolute;transform:translate(-50%,-50%);z-index:3;display:grid;place-items:center;min-width:0;min-height:0;width:clamp(23px,4.5cqw,32px);height:clamp(23px,4.5cqw,32px);padding:0;border-radius:9px;background:#fffef0f5;color:#694c96;border:1px solid #5a416a85;box-shadow:0 2px 0 #614e764a;cursor:pointer;touch-action:manipulation}
+.studio-art-room button.room-gear:hover,.studio-art-room button.room-gear:focus-visible{background:#60519e;color:white}
+.room-gear svg{width:67%;height:67%;stroke:none}
+.room-gear[data-stopped=true]{color:#9e4858}
+.studio-art-room .room-words{position:absolute;z-index:8;width:max-content;max-width:min(65%,300px);max-height:none;min-width:0;text-align:left;line-height:1.38;padding:7px 11px 8px;display:block;background:#fffef8;color:#392a49;box-shadow:0 3px 0 #5e395529,0 5px 12px #703e3f1a,inset 0 -2px #f1e6d1;border:2px solid #503456;border-radius:13px;font-size:clamp(12px,2.25cqw,15px);font-weight:500;cursor:default;overflow:visible;word-break:break-word}
+.studio-art-room .room-words[hidden]{display:none!important}
+.room-words b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;color:#6b4dae;font-size:.88em;margin-bottom:2px}
+.room-words span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.room-words:before,.room-words:after{content:"";position:absolute;left:var(--tail);bottom:-9px;transform:translateX(-50%);border-left:8px solid transparent;border-right:8px solid transparent;border-top:9px solid #503456}
+.room-words:after{bottom:-6px;border-top-color:#fffef8}
+.room-words[data-side=below]:before,.room-words[data-side=below]:after{bottom:auto;top:-9px;transform:translateX(-50%) rotate(180deg)}
+.room-words[data-side=below]:after{top:-6px}
+.room-words[data-type=ambient]{pointer-events:none}
+.room-words[data-type=ambient] b{display:none}
+.room-words[data-type=handoff] b{color:#a25322}
+.room-words[data-link=true]{cursor:pointer}
+.room-words[data-link=true] b:after{content:" ↗"}
+.studio-art-room button.room-gear:focus-visible,.room-words:focus-visible{outline:3px solid #8f79ec;outline-offset:2px}
+@media(max-width:480px){.studio-art-room .room-words{padding:6px 9px}.studio-art-room button.room-gear:after{content:"";position:absolute;inset:-5px}}

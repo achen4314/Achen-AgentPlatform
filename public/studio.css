@@ -184,3 +184,69 @@ details[open] summary svg:first-child{transform:rotate(90deg)}.fileRow{padding:6
 }
 .rail,.context,.center{scrollbar-color:transparent transparent}
 .rail:hover,.context:hover,.center:hover{scrollbar-color:#dcdbe8 transparent}
+
+/* 场景下方是当前角色的可用操作，所有指令均可用键盘触发。 */
+.scenePanel{margin:14px 0 18px;border:1px solid #e6e3ef;border-radius:16px;box-shadow:0 2px 5px #3b305207;background:#fcfbff;container-type:inline-size}
+.scenePanel #scene{margin:0;border-radius:15px 15px 0 0;box-shadow:none}
+.stageTools,.sceneOps,.whoNow,.stageNote,.stageNews,.pairPortraits,.taskExtras{display:flex;align-items:center;gap:9px}
+.stageTools,.stageNote{justify-content:space-between}
+.stageTools{padding:13px 15px 9px;gap:12px}
+.whoNow{min-width:0;flex:1;line-height:1.45}
+.whoNow .portrait{width:40px;height:40px;border:1px solid #71629624;box-shadow:0 2px #dcd6f0;border-radius:11px}
+.sceneOps{gap:7px}
+.sceneOps button{padding:7px 11px;white-space:nowrap;font-size:13px;font-weight:550;gap:6px;box-shadow:0 2px #e6e1ef}
+.sceneOps .primary{box-shadow:0 2px #3d3379}
+.sceneOps button:active{transform:translateY(1px);box-shadow:none}
+.sceneOps .lit{color:#534590;background:#efebfd;border:1px solid #dad4fa}
+.stageNote{padding:2px 15px 12px;color:#746d88;font-size:12px}
+.liveState{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;white-space:nowrap}
+.liveState:before{content:"";width:7px;height:7px;background:#d99745;border-radius:45%}
+.liveState.live:before{background:#40b68c;box-shadow:0 0 0 3px #dbf3e9}
+.stageNews{margin:-3px 0 18px;padding:9px 12px;border:1px solid var(--line);border-radius:12px}
+.stageNews button,.taskExtras button{font-size:12px;padding:6px 10px;flex-shrink:0}
+.stageNews a{font-size:13px}.stageNews a span{color:var(--muted)}
+.stageNews a:hover{color:var(--purple)}
+.pairPortraits{background:#f6f4ff;border-radius:14px;padding:14px;justify-content:space-evenly}
+.pairPortraits>div{width:38%;text-align:center}
+.pairPortraits svg{width:24px;height:24px;color:var(--purple)}
+.pairPortraits .portrait{width:64px;height:64px;border-radius:16px;box-shadow:0 0 0 2px white,0 2px 5px #6755a342}
+.taskExtras:not(:empty){margin-top:12px;flex-wrap:wrap}
+.replayLink{color:var(--purple);padding:3px 5px;margin-top:4px;font-size:12px}
+.replayLink svg{width:14px}
+.chatHead button{white-space:nowrap;flex-shrink:0}
+@container (max-width:550px){
+  .stageTools{padding:10px 10px 7px;gap:6px}
+  .stageNote{font-size:11px;padding:3px 11px 11px}
+  .sceneOps{gap:5px}
+  .sceneOps button{font-size:12px;padding:7px 9px}
+  .sceneOps button svg{display:none}
+  .whoNow{gap:6px;font-size:13px}
+  .whoNow .portrait{width:32px;height:32px}
+  .whoNow small{font-size:11px}
+}
+@container (max-width:345px){
+  .stageTools{flex-wrap:wrap}
+  .whoNow{flex-basis:100%}
+  .sceneOps{width:100%}.sceneOps button{flex:1}
+  .stageNote{flex-wrap:wrap}
+}
+@media(max-width:520px){
+  .chatHead{gap:5px;flex-wrap:wrap}.chatHead button{padding:6px 8px;font-size:12px}
+  .chatHead button svg{display:none}
+  .chatHead .grow{flex:1 0 110px}
+  .scenePanel{margin-top:8px}
+  .scenePanel #scene{margin:0}
+}
+
+/* 矮屏优先把八人工位、前排交接和操作栏放在首屏。保持画布原始宽高比。 */
+@media(min-width:991px){
+  .center:has(.largeTeam){padding-top:18px}
+  .inner:has(.largeTeam){max-width:max(548px,calc((100dvh - 207px) * 1.104))}
+  .inner:has(.largeTeam) .top{margin-bottom:14px}
+  .scenePanel.largeTeam{margin-top:10px}
+}
+@container (min-width:346px) and (max-width:393px){
+  .stageTools{padding-inline:7px}
+  .sceneOps button{padding-inline:7px}
+  .whoNow .portrait{width:29px;height:29px}
+}

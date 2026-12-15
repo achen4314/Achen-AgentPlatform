@@ -9,6 +9,9 @@ const by = (arr,key) => arr.find(x=>x.id===key);
 const states = {idle:'空闲',working:'工作中',review:'待审批',break:'休息',offline:'离线'};
 const stages = {todo:'待办',doing:'进行中',done:'已完成'};
 const icons = {
+ walk:'M13 3a1.6 1.6 0 1 0 0 .1M6 12l2-4 4-1 4 5 4 1M12 7l-2 7 5 3 1 5M10 14l-2 5-4 2',
+ spark:'M9 5l2 6 6 2-6 2-2 6-2-6-6-2 6-2Zm10-3v6m-3-3h6',
+ handoff:'M3 7h17l-5-5m6 15H4l5 5',
  plus:'M5 12h14M12 5v14', team:'M15 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M16 4a3.5 3.5 0 0 1 0 7M17 14a5 5 0 0 1 5 5v1',
  folder:'M3 5h7l2 2h9v13H3z', open:'M3 19V5h7l2 2h8v3M3 19l3-9h16l-3 9H3',
  down:'M6 9l6 6 6-6', right:'M9 6l6 6-6 6', up:'M6 15l6-6 6 6',back:'M13 6l-6 6 6 6M7 12h13',
@@ -63,9 +66,10 @@ function showError(e){
   else notice(msgError(e));
 }
 async function request(payload){
-  const res=await fetch('/api/marvis/studio',payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'});
+  const res=await fetch('/api/marvis/studio',payload?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,scope})}:{cache:'no-store'});
   if(res.status===401){location.replace('/marvis.html');throw Error('请先登录');}
   const out=await res.json();
+  if(out.code==='SCOPE_MISMATCH'||(scope&&out.scope&&scope!==out.scope)){location.reload();throw Error('登录账号已切换');}
   if(!res.ok)throw Object.assign(Error(out.error||'暂时无法保存'),{code:out.code});
   return out;
 }
@@ -79,7 +83,8 @@ async function save(body){
   const signature=JSON.stringify(body);
   if(lastAttempt?.signature!==signature)lastAttempt={signature,requestId:nowKey()};
   const payload={...body,requestId:lastAttempt.requestId,version:data.version};
-  const submit=(dialog.open?dialog:app).querySelector('button[type=submit]');
+  const host=dialog.open?dialog:app;
+  const submit=host.querySelector('button[type=submit]');
   const label=submit?.textContent;
   if(submit){submit.disabled=true;submit.textContent=body.action==='send'?'回复中…':'保存中…';}
   try{
@@ -87,19 +92,32 @@ async function save(body){
     try{out=await request(payload);}
     catch(e){
       if(e.code==='VERSION_CONFLICT'){
-        const fresh=await request();
+        const previous=data,fresh=await request();
         accept(fresh);
+        // 不让旧编辑器在第二次提交时借用新版本号覆盖别人刚改过的记录。
+        const kind=body.action==='remove'?body.kind:body.action;
+        const list=({agent:'agents',file:'files',task:'tasks',project:'projects',memory:'memories',room:'rooms',handoff:'tasks'})[kind];
+        if(body.id&&list&&JSON.stringify(by(previous[list],body.id))!==JSON.stringify(by(data[list],body.id))&&submit?.isConnected){
+          const f=submit.form;
+          if(f){
+            f.dataset.stale='true';
+            const del=$('[data-act="remove"]',f);
+            if(del)del.disabled=true;
+            if(host===dialog)dialog.addEventListener('close',()=>{if(page!=='edit')render();},{once:true});
+            throw Error('这条记录已在其他窗口更新。请复制需要保留的修改，退出编辑后重新打开，以查看最新内容。');
+          }
+        }
         if(!dialog.open && page!=='edit')render();
         throw Error('另一个页面已保存改动。请核对内容后再提交。');
       }
       if(e.code!=='EXTERNAL_CONFIRM')throw e;
-      if(!confirm('这次将向所选外部模型发送消息、最近 8 条上下文、工牌、角色记忆和项目简介，可能产生费用。确认发送？'))throw Error('已取消外部调用，草稿已保留。');
+      if(!confirm('将向所选外部模型发送本次问题、此会话中该成员与同一供应商最近最多 4 轮外部问答、工牌、角色记忆和项目简介，可能产生费用。确认发送？'))throw Error('已取消外部调用，草稿已保留。');
       out=await request({...payload,allowExternal:true});
     }
-    accept(out);lastAttempt=null;return out.id;
+    accept(out);lastAttempt=null;return out;
   } finally{
     pending=false;
-    if(submit){submit.disabled=false;submit.textContent=label;}
+    if(submit){submit.disabled=submit.form?.dataset.stale==='true';submit.textContent=label;}
   }
 }
 const go=route=>{closePanels();dialog.close();if(location.hash==='#/'+route)routeChanged();else location.hash='/'+route;};
@@ -145,14 +163,67 @@ function team(){
   return header('智能体团队',write('addAgent','新增成员','','primary'))+
     '<div class="pair wrap"><div class="label"><h2>工作场景</h2><small>'+list.length+' 位成员</small></div><div class="line controls">'+
     btn('mode',mode==='office'?'健身房':'办公室',mode==='office'?'gym':'office')+btn('pause',paused?'继续动画':'暂停动画')+btn('warehouse','智能体仓')+'</div></div>'+
-    '<div id="scene"></div>'+(list.length>8?'<div class="centered">'+join(Array.from({length:Math.ceil(list.length/8)}),(_,i)=>btn('select','第 '+(i+1)+' 组','',i===num?'active':'',list[i*8].id))+'</div>':'')+
+    '<section class="scenePanel '+(list.length>6?'largeTeam':'')+'"><div id="scene"></div><div id="sceneActions">'+sceneActions()+'</div></section><div id="sceneNews">'+sceneNews()+'</div>'+(list.length>8?'<div class="centered">'+join(Array.from({length:Math.ceil(list.length/8)}),(_,i)=>btn('select','第 '+(i+1)+' 组','',i===num?'active':'',list[i*8].id))+'</div>':'')+
     '<div class="pair"><h2>团队成员</h2><small class="guide">双击角色或工牌查看记忆与项目关系</small>'+btn('props','查看工牌','panel','mobile contextBtn')+'</div><div class="members">'+join(list,memberRow)+'</div>';
 }
-function draw(){
+// 场景由个人工牌和已保存的会话驱动。舞台动作永远不直接修改任务。
+let roaming=true,shownIds=[],nextEvent,scope,stream,latestVersion=0,updateTimer,syncing=false;
+const onDuty=a=>a&&!a.archived&&!['offline','break'].includes(a.status);
+const actors=r=>r.agentIds.map(agent).filter(onDuty);
+const optionsFor=list=>Object.fromEntries(list.map(a=>[a.id,a.name+' · '+a.role]));
+const transferable=t=>!!(t.projectId&&t.status!=='done'&&onDuty(agent(t.agentId))&&project(t.projectId)?.agentIds.includes(t.agentId));
+function eventFor(r,m){
+  if(!r||!m?.eventId)return null;
+  const [one,two]=r.messages.filter(x=>x.eventId===m.eventId);
+  if(!one||!two)return null;
+  return {id:m.eventId,roomId:r.id,fromId:one.agentId,toId:two.agentId,kind:m.kind,first:one.text,second:two.text};
+}
+function eventById(id){
+  if(!id)return null;
+  for(const r of data.rooms){
+    const e=eventFor(r,r.messages.find(m=>m.eventId===id));
+    if(e)return e;
+  }
+}
+function sceneActions(){
+  const a=selectedAgent();
+  const hint=mode==='gym'?'点器械旁的哑铃可调整动作':'点空地让成员走过去，或直接拖动人物';
+  return '<div class="stageTools"><div class="whoNow">'+face(a)+'<div class="grow"><b class="clip">'+esc(a.name)+'</b><small class="clip">'+esc(a.role)+'</small></div></div>'+
+    '<div class="sceneOps">'+btn('walk','走动','walk','outline',a.id,'title="走到前排，再点一次返回"')+
+    (mode==='gym'?btn('gear','器械','gym','outline',a.id):btn('ambient',roaming?'漫游中':'已驻足','spark',roaming?'lit':'outline','','aria-pressed="'+roaming+'" title="开关空闲成员的自动走动和问候"'))+
+    write('exchange','交流','chat','outline')+write('handoff','交接','handoff','primary')+'</div></div>'+
+    '<div class="stageNote"><span>'+hint+'</span><span id="liveState" class="liveState" role="status"></span></div>';
+}
+function sceneNews(){
+  const r=recent().find(r=>r.messages.length&&last(r).agentId);
+  if(!r)return '';
+  const m=last(r),e=eventFor(r,m);
+  return '<div class="stageNews">'+face(agent(m.agentId),'smallPic')+
+    '<a class="grow" href="#/chat/'+r.id+'"><b class="clip">'+esc(project(r.projectId)?.name||r.name)+' · '+esc(e?(e.kind==='handoff'?'任务交接':'成员交流'):agent(m.agentId).name)+'</b>'+
+    '<span class="clip">'+esc(m.text)+'</span></a>'+btn('replay',e?'回放':'看气泡','play','outline',m.id)+'</div>';
+}
+function refreshStrip(){
+  const tools=$('#sceneActions');
+  if(!tools)return;
+  tools.innerHTML=sceneActions();
+  $('#sceneNews').innerHTML=sceneNews();
+  pingLabel();
+}
+function draw(ev){
   sceneEnd?.();
   const list=active(),offset=Math.floor(list.findIndex(a=>a.id===selected)/8)*8;
-  sceneEnd=StudioArt.scene($('#scene'),{agents:list.slice(offset,offset+8),selectedId:selected,paused,mode,
-    onSelect:id=>choose(id,true),onOpen:id=>{choose(id,true);details();}});
+  const seats=list.slice(offset,offset+8);
+  if(ev)for(const id of [ev.fromId,ev.toId]){
+    if(!agent(id)||agent(id).archived||seats.some(a=>a.id===id))continue;
+    if(seats.length===8)seats.splice(seats.findLastIndex(a=>![ev.fromId,ev.toId,selected].includes(a.id)),1);
+    seats.push(agent(id));
+  }
+  shownIds=seats.map(a=>a.id);
+  sceneEnd=StudioArt.scene($('#scene'),{agents:seats,selectedId:selected,paused,mode,ambient:roaming,
+    onSelect:id=>choose(id,true),onOpen:id=>{choose(id,true);details();},onNotice:notice,
+    onRoom:id=>go('chat/'+id),onEquipment:(id,state)=>{choose(id,true);notice(StudioLife.stationNames[state.station]+'已应用，仅演示动作。');}});
+  if(ev)showEvent(ev);
+  pingLabel();
 }
 function choose(id,fromScene=false){
   if(!agent(id)||agent(id).archived)return;
@@ -162,8 +233,178 @@ function choose(id,fromScene=false){
   document.querySelectorAll('.member').forEach(el=>{
     el.classList.toggle('chosen',el.dataset.id===id);el.setAttribute('aria-pressed',el.dataset.id===id);
   });
-  if(!fromScene)draw();
+  if(!fromScene&&!shownIds.includes(id))return render();
+  sceneEnd?.select(id);
+  refreshStrip();
 }
+function showEvent(ev){
+  if(!ev||!sceneEnd)return;
+  if(ev.kind==='success'){
+    if(!sceneEnd.celebrate(ev.toId,ev.title))notice('成员正在交流，稍后可以在看板查看庆祝。');
+    else if(paused)notice('点击「继续动画」观看庆祝。');
+  }
+  else if(ev.kind==='message')sceneEnd.say(ev.toId,ev.second,ev.roomId);
+  else if(!sceneEnd.play(ev))notice('成员已归档，可在会话记录查看原文。');
+}
+function toScene(ev){
+  if(!ev)return notice('本次记录已不可用。');
+  if([ev.fromId,ev.toId].filter(Boolean).some(id=>!agent(id)||agent(id).archived))return notice('成员已归档，请在会话记录查看原文。');
+  selected=ev.toId;
+  if(page==='team'){
+    dialog.close();closePanels();choose(selected,true);
+    if([ev.fromId,ev.toId].filter(Boolean).every(id=>shownIds.includes(id)))showEvent(ev);
+    else draw(ev);
+    $('.rail').innerHTML=rail();
+    $('#scene').scrollIntoView({block:'nearest'});
+  }else{
+    nextEvent=ev;go('team/'+selected+'?mode='+mode);
+  }
+}
+function replay(id){
+  for(const r of data.rooms){
+    const m=r.messages.find(m=>m.id===id);
+    if(m)return toScene(eventFor(r,m)||{kind:'message',roomId:r.id,toId:m.agentId,second:m.text});
+  }
+  notice('找不到原始消息。');
+}
+function transferLog(t){
+  const rows=[...(t.history||[])].reverse();
+  modal('交接记录','<h3>'+esc(t.title)+'</h3><p class="hint">当前负责人 · '+esc(agent(t.agentId)?.name||'未指派')+'</p><div class="stack mt">'+
+    join(rows,h=>'<article class="item card"><div class="pair wrap"><b>'+esc(h.fromName)+' → '+esc(h.toName)+'</b>'+
+      btn('replayEvent','回放','play','outline',h.id)+'</div><small>'+esc(new Date(h.at).toLocaleString('zh-CN'))+' · '+esc(h.actorName)+' · '+esc(stages[h.status])+'</small>'+
+      '<p class="copy">'+esc(h.text||'未填写备注')+'</p>'+link('#/chat/'+h.roomId,'查看总任务群','chat')+'</article>')+'</div>');
+}
+function pairImages(a,b){
+  const person=m=>'<div>'+face(m)+'<b class="clip">'+esc(m.name)+'</b><small class="clip">'+esc(m.role)+'</small></div>';
+  return a&&b?person(a)+ic('arrow')+person(b):'';
+}
+function collaboration(kind,preselect=''){
+  const hand=kind==='handoff';
+  const rooms=data.rooms.filter(r=>!r.frozen&&actors(r).length>=2);
+  const tasks=data.tasks.filter(t=>transferable(t)&&project(t.projectId).agentIds.map(agent).filter(onDuty).length>=2);
+  const title=hand?'交接任务':'成员交流';
+  if(hand&&!tasks.length){
+    return modal(title,'<p class="hint">需要一项未完成的项目任务，并指派一位在岗成员。项目内至少要有两位在岗成员。</p>'+
+      '<div class="dialogFoot mt">'+link('#/tasks','任务看板','tasks','button outline')+
+      (data.projects.length?btn('prepareTask','新建项目任务','plus','primary'):btn('addProject','新建项目','plus','primary'))+'</div>');
+  }
+  if(!hand&&!rooms.length)return modal(title,'<p class="hint">请先把至少两位在岗成员加入同一会话。</p><div class="dialogFoot mt">'+btn('newRoom','新建会话','plus','primary')+'</div>');
+  const task=by(tasks,preselect)||tasks.find(t=>t.agentId===selected)||tasks[0];
+  if(hand&&preselect&&task?.id!==preselect)return notice('该任务需要两位在岗项目成员，请核对项目关系和状态。');
+  const room=by(rooms,preselect)||rooms.find(r=>r.agentIds.includes(selected))||rooms[0];
+  const src=hand?
+    select('id','项目任务',task.id,Object.fromEntries(tasks.map(t=>[t.id,project(t.projectId).name+' · '+t.title]))):
+    select('roomId','会话',room.id,Object.fromEntries(rooms.map(r=>[r.id,[project(r.projectId)?.name,r.name].filter(Boolean).join(' · ')])));
+  modal(title,'<form id="collabForm" data-kind="'+kind+'" class="form"><div class="pairPortraits"></div>'+src+
+    '<div class="two">'+select('fromId',hand?'当前负责人':'发起人','',{})+select('toId',hand?'接收人':'交流对象','',{})+'</div>'+
+    area('text',hand?'交接备注（选填）':'想讨论什么？','',500,!hand,3,hand?'例如 周五前确认动作清单':'例如 我们还有哪些任务没完成？')+
+    '<p class="hint">'+(hand?'确认后立即变更负责人，保留进度，交接记录同步到项目总任务群。':'按所选角色、任务和资料在本地生成回复。双方消息将保存在该会话，不调用外部模型。')+'</p>'+
+    '<div class="dialogFoot">'+btn('close','取消','','outline')+'<button class="primary" type="submit">'+(hand?'确认交接':'开始交流')+'</button></div></form>');
+  const f=$('#collabForm'),els=f.elements,from=els.fromId,to=els.toId;
+  const channel=hand?els.namedItem('id'):els.roomId;
+  const available=()=>hand?project(by(tasks,channel.value).projectId).agentIds.map(agent).filter(onDuty):actors(by(rooms,channel.value));
+  const showPair=()=>{$('.pairPortraits',f).innerHTML=pairImages(agent(from.value),agent(to.value));};
+  function receive(){
+    to.innerHTML=pick(to.value,optionsFor(available().filter(a=>a.id!==from.value)));
+    showPair();
+  }
+  function change(){
+    const current=hand?by(tasks,channel.value).agentId:selected;
+    from.innerHTML=pick(current,optionsFor(available()));
+    from.disabled=hand;receive();
+  }
+  channel.onchange=change;from.onchange=receive;to.onchange=showPair;change();
+}
+async function commitPair(f){
+  const b={action:f.dataset.kind,...Object.fromEntries(new FormData(f)),fromId:f.elements.fromId.value};
+  const hand=b.action==='handoff';
+  if(!hand&&!b.text.trim())throw Error('请填写交流内容。');
+  const targetRoom=hand?roomsOf(by(data.tasks,b.id)?.projectId).find(r=>r.main):by(data.rooms,b.roomId);
+  if(targetRoom?.messages.length>498){
+    const err=$('.err',dialog);
+    err.innerHTML=targetRoom.main?'总任务群已满，请先存档。'+link('#/chat/'+targetRoom.id,'打开总任务群','chat','button outline'):'当前会话已满，请选择其他会话。';
+    err.scrollIntoView({block:'nearest'});return;
+  }
+  const {eventId}=await save(b);
+  const ev=eventById(eventId);
+  if(!ev){dialog.close();render();return notice('操作已保存，请在会话中查看。');}
+  const r=by(data.rooms,ev.roomId);
+  if(!dialog.open||!f.isConnected){if(page!=='edit')render();return;}
+  toScene(ev);
+  notice((hand?'任务已交给 '+agent(b.toId).name:'交流已保存到「'+r.name+'」')+(paused?'，继续动画即可观看。':'。'));
+}
+function pingLabel(){
+  const el=$('#liveState');
+  if(!el)return;
+  const live=stream?.readyState===1;
+  el.textContent=live?'实时同步':!navigator.onLine?'网络已断开':'连接中';
+  el.classList.toggle('live',live);
+}
+// 事件流只传本人工作台版本，数据始终从需要登录的接口重新读取。
+function scheduleSync(delay=100){
+  clearTimeout(updateTimer);
+  if(!data||latestVersion<=data.version)return;
+  updateTimer=setTimeout(refreshRemote,delay);
+}
+async function refreshRemote(){
+  if(latestVersion<=data.version||syncing||document.hidden)return;
+  if(pending||document.querySelector('dialog[open]')||page==='edit')return scheduleSync(900);
+  if(page==='history'&&$('#filter')?.value)return scheduleSync(1500);
+  syncing=true;
+  let retry=400;
+  try{
+    const prev=data,out=await request();
+    if(pending||prev!==data||document.querySelector('dialog[open]')||page==='edit')return;
+    if(out.scope!==scope)return location.reload();
+    if(out.studio.version<=data.version)return;
+    accept(out);
+    const r=recent().find(r=>last(r)?.agentId&&last(r).id!==by(prev.rooms,r.id)?.messages.at(-1)?.id);
+    const ev=r&&(eventFor(r,last(r))||{kind:'message',toId:last(r).agentId,second:last(r).text,roomId:r.id});
+    if(page==='team'&&JSON.stringify(prev.agents)===JSON.stringify(data.agents)){
+      $('.rail').innerHTML=rail();refreshStrip();
+      if(ev&&[ev.fromId,ev.toId].filter(Boolean).every(id=>shownIds.includes(id)))showEvent(ev);
+      else if(!paused){
+        const done=data.tasks.find(t=>t.status==='done'&&by(prev.tasks,t.id)?.status!=='done'&&shownIds.includes(t.agentId)&&onDuty(agent(t.agentId)));
+        if(done)sceneEnd?.celebrate(done.agentId,done.title);
+      }
+    }else{
+      const entry=$('#compose textarea');
+      const caret=entry===document.activeElement&&[entry.selectionStart,entry.selectionEnd];
+      render();
+      const restored=$('#compose textarea');
+      if(caret&&restored){restored.focus();restored.setSelectionRange(...caret);}
+    }
+  }catch{retry=3600;}
+  finally{syncing=false;scheduleSync(retry);}
+}
+function connect(){
+  stream?.close();
+  stream=new EventSource('/api/marvis/studio/events');
+  stream.onopen=pingLabel;
+  stream.onmessage=e=>{
+    const info=JSON.parse(e.data);
+    if(scope!==info.scope)return location.reload();
+    latestVersion=Math.max(latestVersion,info.version);
+    scheduleSync();
+  };
+  stream.onerror=()=>{
+    pingLabel();
+    if(stream.readyState===2&&!document.hidden)request().then(out=>{
+      if(out.scope!==scope)return location.reload();
+      latestVersion=Math.max(latestVersion,out.studio.version);scheduleSync();
+      setTimeout(()=>{if(!document.hidden&&stream?.readyState===2)connect();},4000);
+    }).catch(()=>{});
+  };
+}
+window.addEventListener('pagehide',()=>{stream?.close();clearTimeout(updateTimer);});
+window.addEventListener('pageshow',e=>{if(e.persisted&&data)connect();});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&data){
+    if(window.EventSource&&stream?.readyState===2)connect();
+    request().then(out=>{latestVersion=Math.max(latestVersion,out.studio.version);scheduleSync();}).catch(pingLabel);
+  }
+});
+
 
 function editor(){
   const a=editState;
@@ -203,18 +444,19 @@ function contextChat(r){
       write('fileAgent','新建文档','plus','fileRow muted',id)+'</details>';
   }
   return body+write('wiki','项目 Wiki','book','row',p.id)+'<div class="section">项目管理</div>'+
-    btn('overview','项目成员'+ic('right'),'team','row',p.id)+link('#/tasks/'+p.id,'项目任务','tasks')+(!r.main?write('roomEdit','编辑群聊','edit','row',r.id):'');
+    btn('overview','项目成员'+ic('right'),'team','row',p.id)+link('#/tasks/'+p.id,'项目任务','tasks')+(!r.main&&!r.frozen?write('roomEdit','编辑群聊','edit','row',r.id):'');
 }
 function roster(ids){
   return '<div class="centered">'+join(ids.slice(0,8),id=>face(agent(id)))+'</div>';
 }
 function chat(r){
   const p=project(r.projectId);
-  const heading='<div class="pair chatHead"><div class="grow"><h1>'+esc(r.name)+'</h1><div class="muted clip">'+esc(p?.name||'独立会话')+' · '+r.agentIds.length+' 位成员</div></div>'+btn('context','会话上下文')+'</div>';
+  const heading='<div class="pair chatHead"><div class="grow"><h1>'+esc(r.name)+'</h1><div class="muted clip">'+esc(p?.name||'独立会话')+' · '+r.agentIds.length+' 位成员</div></div>'+(!r.frozen&&actors(r).length>=2&&r.messages.length<=498?write('exchange','成员交流','chat','outline',r.id):'')+btn('context','会话上下文')+'</div>';
   const messages=join(r.messages,m=>{
     const who=agent(m.agentId);
     return '<article class="bubbleRow '+(who?'':'own')+'">'+(who?face(who):'<span class="self">我</span>')+
-      '<div class="body"><header><b>'+esc(who?.name||user.name)+'</b><time title="'+esc(m.at)+'">'+when(m.at)+'</time>'+(m.model?'<small>'+esc(m.provider==='mock'?'本地模拟':m.model)+'</small>':'')+'</header><div class="bubble">'+esc(m.text)+'</div></div></article>';
+      '<div class="body"><header><b>'+esc(who?.name||user.name)+'</b><time title="'+esc(m.at)+'">'+when(m.at)+'</time>'+(m.model?'<small>'+esc(m.provider==='mock'?'本地模拟':m.model)+'</small>':'')+'</header><div class="bubble">'+esc(m.text)+'</div>'+
+      (who&&!who.archived&&(!m.eventId||m.id===r.messages.findLast(x=>x.eventId===m.eventId)?.id)?btn('replay',m.eventId?'现场回放':'查看气泡','play','replayLink',m.id):'')+'</div></article>';
   });
   const blank='<div class="starter" style="text-align:center">'+roster(r.agentIds)+'<h2>'+esc(p?.name||'新会话')+'</h2><p class="hint">'+esc(p?.description||'选择一位成员，开始你的第一条消息。')+'</p></div>';
   const draft=drafts.get(r.id)||{text:'',agentId:''};target=draft.agentId;
@@ -223,7 +465,12 @@ function chat(r){
     '<span id="mentionName" class="clip purple">'+(target?'@'+esc(agent(target)?.name):'')+'</span>'+
     (p?btn('taskNew','建任务','plus','muted',p.id):'')+'</div><button type="submit" class="primary">发送</button></div>'+
     '<div class="card mention" hidden>'+join(r.agentIds,id=>{const a=agent(id);return btn('mentionSelect',face(a)+'<span class="clip">'+esc(a.name)+'</span>'+status(a),'','row',id,(a.archived||['offline','break'].includes(a.status))?'disabled':'');})+'</div></form>';
-  return heading+'<div class="scroll" role="log">'+(messages||blank+prompt)+'</div><div class="err" role="alert"></div>'+(writable?composer:'<p class="hint">观察员账号只能查看会话。</p>');
+  let foot=writable?composer:'<p class="hint">观察员账号只能查看会话。</p>';
+  if(r.frozen)foot='<div class="pair wrap"><span class="hint">只读存档 · 可回放历史消息</span>'+link(projectHref(p),'返回总任务群','chat','button outline')+'</div>';
+  else if(writable&&r.main&&r.messages.length>=498){
+    foot='<div class="pair wrap"><span class="hint">已用 '+r.messages.length+' / 500 条。存档后可继续对话和交接。</span>'+btn('archiveMessages','存档并继续','folder','outline',r.id)+'</div>'+foot;
+  }
+  return heading+'<div class="scroll" role="log">'+(messages||blank+prompt)+'</div><div class="err" role="alert"></div>'+foot;
 }
 function allRooms(){
   return header('会话记录',write('newRoom','新会话','plus','primary'))+
@@ -236,7 +483,10 @@ function tasks(){
   const list=data.tasks.filter(t=>(!p||p.id===t.projectId)&&(!taskFilter||taskFilter===t.status));
   return header(p?.name||'工作台',write('taskNew','新建任务','plus','primary',p?.id||''),'任务看板')+
     '<div class="chips">'+join(Object.entries({'':'全部',...stages}),([k,v])=>btn('filterTask',v,'',taskFilter===k?'active':'outline',k))+'</div><div class="stack mt">'+
-    (list.length?join(list,t=>'<article class="item card"><div class="pair"><div class="grow"><h3>'+esc(t.title)+'</h3><small>'+esc(project(t.projectId)?.name||'个人待办')+' · '+esc(agent(t.agentId)?.name||'未指派')+'</small></div><span class="pill">'+stages[t.status]+'</span>'+write('taskEdit','编辑','','outline',t.id)+'</div></article>'):empty('暂无符合条件的任务'))+'</div>';
+    (list.length?join(list,t=>'<article class="item card"><div class="pair"><div class="grow"><h3>'+esc(t.title)+'</h3><small>'+esc(project(t.projectId)?.name||'个人待办')+' · '+esc(agent(t.agentId)?.name||'未指派')+'</small></div><span class="pill">'+stages[t.status]+'</span>'+write('taskEdit','编辑','','outline',t.id)+'</div>'+
+      '<div class="taskExtras">'+(transferable(t)?write('handoff','交接任务','handoff','outline',t.id):'')+
+      (t.status==='done'&&onDuty(agent(t.agentId))?btn('celebrate','看庆祝','spark','outline',t.id):'')+
+      (t.history?.length?btn('transferLog','交接记录 · '+t.history.length,'clock','outline',t.id):'')+'</div></article>'):empty('暂无符合条件的任务'))+'</div>';
 }
 function apps(){
   const links=[['/workbench','训练工作台','提问、计划与每日打卡','gym'],['/workbench#/knowledge','运动知识库','检索证据与来源','book'],['#/tasks','任务看板','任务分配与进度','tasks'],['#/history','会话记录','检索讨论内容','chat']];
@@ -275,7 +525,7 @@ function render(){
   app.innerHTML='<div class="shell"><nav class="rail" aria-label="主导航">'+rail()+'</nav><main class="center"><div class="mobileBar mobile">'+iconBtn('menu','主导航','menu','','mobile')+mark+btn('props',mobileTitle,'panel','outline')+'</div><div class="inner '+(r?'chat':'')+'">'+content+'</div></main><aside class="context" aria-label="详情">'+side()+'</aside>'+btn('dismiss','','','shade','','aria-label="关闭侧栏"')+
 '</div>';
   $('.rail').scrollTop=pos;
-  if(page==='team')draw();
+  if(page==='team'){draw(nextEvent);nextEvent=null;}
   if(r){
     const log=$('.scroll');log.scrollTop=log.scrollHeight;
     if(r.unread&&writable&&!pending&&!document.hidden)markRead(r);
@@ -413,11 +663,13 @@ function mention(id){
   drafts.set(key,{text:field.value,agentId:target});
 }
 async function submit(f){
+  if(f.dataset.stale==='true')throw Error('请退出编辑并重新打开最新记录。');
   const fd=new FormData(f);
+  if(f.matches('#collabForm'))return commitPair(f);
   if(f.id==='agentForm'){
     updateBadge();
     const a=editState;
-    const id=await save({action:'agent',...a});
+    const {id}=await save({action:'agent',...a});
     selected=id;
     go('team/'+id+'?mode='+mode);notice('成员工牌已保存');return;
   }
@@ -439,7 +691,7 @@ async function submit(f){
   const b={action,...Object.fromEntries(fd)};
   if(id)b.id=id;
   if(['project','room'].includes(action))b.agentIds=fd.getAll('agentIds');
-  const result=await save(b);
+  const {id:result}=await save(b);
   dialog.close();closePanels();
   if(action==='project')go(projectHref(project(result)).slice(2));
   else if(action==='room')go('chat/'+result);
@@ -451,8 +703,8 @@ function showContext(){
   modal('会话上下文','<h3>'+esc(r.name)+'</h3><p class="hint mt">'+esc(p?.description||'独立会话')+'</p><div class="stack mt">'+join(r.agentIds,id=>{
     const a=agent(id);
     return '<div class="line">'+face(a,'smallPic')+'<div class="grow"><b>'+esc(a.name)+'</b> · '+esc(a.role)+'<br><small>'+esc(modelName(a.modelId))+' · '+data.memories.filter(m=>m.agentId===id).length+' 条记忆</small></div>'+status(a)+'</div>';
-  })+'</div><p class="hint mt">共 '+r.messages.length+' 条消息。外部对话可带入最近 8 条消息、成员设定、该成员最近 8 条记忆和项目简介。项目文档不会自动发送。</p><div class="dialogFoot mt">'+
-    (r.main?write('projectEdit','管理成员','team','outline',r.projectId):write('roomEdit','编辑会话','edit','outline',r.id))+
+  })+'</div><p class="hint mt">共 '+r.messages.length+' 条消息。外部对话可带入本会话中同一成员与同一供应商最近 4 轮外部问答、成员设定、该成员最近 8 条记忆和项目简介。本地问答、交接消息和项目文档不会自动发送。</p><div class="dialogFoot mt">'+
+    (r.frozen?'':r.main?write('projectEdit','管理成员','team','outline',r.projectId):write('roomEdit','编辑会话','edit','outline',r.id))+
     (p?btn('overview','项目概览','folder','primary',p.id):'')+'</div>');
 }
 async function act(b){
@@ -474,7 +726,26 @@ async function act(b){
     case 'openAgent':details(agent(id));break;
     case 'details':details();break;
     case 'memory':case 'relations':details(agent(id),action);break;
-    case 'pause':paused=!paused;draw();b.textContent=paused?'继续动画':'暂停动画';break;
+    case 'pause':paused=!paused;sceneEnd?.pause(paused);b.textContent=paused?'继续动画':'暂停动画';break;
+    case 'walk':sceneEnd?.stroll(id);break;
+    case 'gear':sceneEnd?.gear(id);break;
+    case 'ambient':roaming=!roaming;sceneEnd?.setAmbient(roaming);refreshStrip();break;
+    case 'exchange':case 'handoff':collaboration(action,id);break;
+    case 'replay':replay(id);break;
+    case 'replayEvent':toScene(eventById(id));break;
+    case 'celebrate':{
+      const t=by(data.tasks,id);
+      if(t?.status==='done'&&onDuty(agent(t.agentId)))toScene({kind:'success',toId:t.agentId,title:t.title});
+      break;
+    }
+    case 'transferLog':transferLog(by(data.tasks,id));break;
+    case 'prepareTask':{
+      const p=data.projects.find(p=>p.agentIds.includes(selected)&&actors(p).length>=2)||data.projects.find(p=>actors(p).length>=2)||data.projects[0];
+      taskForm(p.id);
+      const field=$('select[name=agentId]',dialog);
+      field.value=(actors(p).find(a=>a.id===selected)||actors(p)[0])?.id||'';
+      break;
+    }
     case 'mode':
       mode=mode==='office'?'gym':'office';
       history.replaceState(null,'','#/team/'+selected+'?mode='+mode);render();break;
@@ -499,6 +770,11 @@ async function act(b){
     case 'newRoom':roomForm();break;
     case 'newGroup':roomForm(id);break;
     case 'roomEdit':roomForm(by(data.rooms,id).projectId,id);break;
+    case 'archiveMessages':{
+      if(!confirm('将总任务群的现有消息移入只读存档，保留交接记录和回放。存档后不能移回原群，确定继续？'))return;
+      await save({action:'archiveMessages',id});
+      render();notice('消息已保存为只读存档，总任务群可以继续使用。');break;
+    }
     case 'addMemory':case 'memoryEdit':{
       const m=action==='memoryEdit'?by(data.memories,id):null;
       form(m?'编辑记忆':'新增记忆','memory',area('text','记忆内容',m?.text,2000,true,6,'避免记录账号口令和个人敏感信息。'),m?.id||'',{agentId:m?.agentId||id},!!m);break;
@@ -592,7 +868,7 @@ document.addEventListener('change',async e=>{
 window.addEventListener('hashchange',routeChanged);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&currentRoom()?.unread&&writable&&!pending)markRead(currentRoom());});
 async function boot(){
-  try{accept(await request());routeChanged();}
+  try{const first=await request();scope=first.scope;accept(first);routeChanged();if(window.EventSource)connect();}
   catch(e){app.innerHTML='<div class="empty">'+esc(msgError(e))+' '+btn('reload','重新加载','','outline')+'</div>';}
 }
 boot();
