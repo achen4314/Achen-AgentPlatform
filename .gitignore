@@ -1,0 +1,42 @@
+# ============================================================
+# Achen AgentPlatform · 版本控制忽略规则
+# 原则：代码与文档入库；密钥、用户数据、大型二进制、原始书不入库
+# ============================================================
+
+# ---------- 密钥与本地环境 ----------
+config/marvis.secrets.json
+.env
+.env.*
+!.env.example
+owner.env
+*.secrets.json
+*.pem
+*.key
+
+# ---------- 运行时数据（用户数据，绝不入库） ----------
+# db.json / marvis.json / workspace / backups / legacy-backups 全部在内
+# 注：不写 !data/xxx 例外——父目录被忽略后 git 不会下探，写例外只会误导
+data/
+
+# ---------- 依赖与构建产物 ----------
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# ---------- 大型二进制与原始书 ----------
+# 私人知识库、书籍、提取文本和安装快照
+knowledge/
+# 57MB cloudflared 二进制：由 deploy/bin/cloudflared.tgz 或官网另行准备
+deploy/bin/cloudflared
+deploy/bin/cloudflared.tgz
+# 历史打包快照
+knowledge/_archive/*.zip
+
+# ---------- 系统与编辑器 ----------
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+*.log
