@@ -238,3 +238,19 @@ test('完成任务后本人到前排庆祝、显示任务标题并归位，不�
     until(life, () => life.speech?.text===handoff.second, '收到交接');
   }
 });
+
+test('连续任务的真实交接先后播放，再由主智能体庆祝最终交付',()=>{
+  const {life}=room();
+  life.play({...handoff,missionId:'m1'});
+  life.play({single:true,toId:'a2',second:'继续负责下一项',roomId:'room'});
+  life.play({...handoff,missionId:'m1',fromId:'a2',toId:'a3',first:'接续稿件',second:'收到结果'});
+  life.deliver('a0','周末跑团');
+  const seen=[];
+  for(let frame=0;frame<800;frame++){
+    life.step();
+    const s=life.speech;
+    if(s&&seen.at(-1)!==s.text)seen.push(s.text);
+  }
+  assert.deepEqual(seen,[handoff.first,handoff.second,'继续负责下一项','接续稿件','收到结果','完成啦！周末跑团']);
+  assert.ok(life.members.every(atHome));
+});

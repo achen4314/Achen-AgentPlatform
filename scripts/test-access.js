@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const http = require('node:http');
 const { once } = require('node:events');
 const { spawn } = require('node:child_process');
 const { test } = require('node:test');
@@ -40,7 +41,7 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'achen-access-'));
   const data = path.join(root, 'data');
   const boot = path.join(data, 'marvis', 'owner.env');
-  let child, origin;
+  let child, origin, logs = '';
   async function stop() {
     if (!child || child.exitCode !== null || child.signalCode) return;
     const done = once(child, 'exit');
@@ -56,9 +57,10 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   }
   async function start() {
     child = spawn(process.execPath, ['server.js'], {
-      cwd: root, stdio: ['ignore', 'pipe', 'ignore'],
-      env: { HOME: root, HOST: '127.0.0.1', PORT: '0', OFFICE_PORT: '0', DATA_DIR: data, LOG_REQUESTS: '0' }
+      cwd: root, stdio: ['ignore', 'pipe', 'pipe'],
+      env: { HOME: root, HOST: '127.0.0.1', PORT: '0', OFFICE_PORT: '0', DATA_DIR: data, LOG_REQUESTS: '1' }
     });
+    child.stderr.on('data', chunk => { logs += chunk; });
     const port = await new Promise((resolve, reject) => {
       let log = '';
       const timer = setTimeout(() => reject(Error('启动超时')), 10000);
@@ -66,6 +68,7 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
       child.once('exit', () => { clearTimeout(timer); reject(Error('服务提前退出')); });
       child.stdout.on('data', chunk => {
         log += chunk;
+        logs += chunk;
         const match = log.match(/localhost:(\d+)\/studio/);
         if (match) { clearTimeout(timer); resolve(match[1]); }
       });
@@ -75,9 +78,9 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   }
   function client(headers = {}) {
     let cookie = '';
-    return async (route, body, status, stream = false) => {
+    return async (route, body, status, stream = false, extra = {}) => {
       const res = await fetch(origin + route, {
-        method: body ? 'POST' : 'GET', headers: { ...headers, cookie, 'Content-Type': 'application/json' },
+        method: body ? 'POST' : 'GET', headers: { ...headers, cookie, 'Content-Type': 'application/json', ...extra },
         redirect: 'manual', body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(stream ? 12000 : 5000)
       });
       if (res.headers.has('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0];
@@ -99,7 +102,8 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   const fields = Object.fromEntries(initial.trim().split('\n').map(line => line.split('=')));
   assert.ok(fields.OWNER_PASSWORD.length >= 32);
   const login = { email: fields.OWNER_EMAIL, password: fields.OWNER_PASSWORD };
-  const { user: ownerUser } = await owner(prefix + 'auth/login', login, 200);
+  const auth = await owner(prefix + 'auth/login', login, 200, true);
+  const { user: ownerUser } = await auth.json();
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'marvis', 'marvis.json'))).apiKeys.length, 0);
   const email = 'student@example.test';
   const { invite } = await owner(prefix + 'invites', { email }, 201);
@@ -119,6 +123,59 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   assert.equal(scope, scopeOf(memberUser));
   assert.ok(studio.agents[0].id.startsWith('sa_' + scope + '_'));
   assert.notEqual(scope, ownerScope);
+  const credentials = route + '/deepseek';
+  const secret = randomUUID();
+  const setup = { scope: ownerScope, key: secret };
+  const local = { Origin: origin };
+  const safe = value => assert.ok(!JSON.stringify(value).includes(secret), '响应、存储及日志不可包含凭据');
+  async function configure(body, status, headers = local, client = owner) {
+    const res = await client(credentials, body, status, true, headers);
+    assert.match(res.headers.get('cache-control'), /no-store/);
+    const out = await res.json();
+    safe(out);
+    return out;
+  }
+  await configure(setup, 401, local, anon);
+  await configure({ scope, key: secret }, 403, local, student);
+  await configure(null, 405);
+  await configure(setup, 415, { ...local, 'Content-Type': 'text/plain;application/json' });
+  const cookie = auth.headers.get('set-cookie').split(';')[0];
+  const broken = await fetch(origin + credentials, {
+    method: 'POST', headers: { ...local, cookie, 'Content-Type': 'application/json' },
+    body: '{"key":"' + secret, signal: AbortSignal.timeout(5000)
+  });
+  assert.equal(broken.status, 409);
+  safe(await broken.json());
+  for (const headers of [{}, { Origin: 'null' }, { Origin: 'https://site.example.test' },
+    { Origin: origin.replace('127.0.0.1', 'localhost') }, { ...local, 'X-Forwarded-For': '127.0.0.1' },
+    { ...local, 'X-Forwarded-Proto': 'https' }, { ...local, Via: '1.1 example.test' },
+    { ...local, Forwarded: 'for=127.0.0.1' }]) await configure(setup, 403, headers);
+  // 即便 Host 与 Origin 同时伪装为同一个非本机地址，也不能设置密钥。
+  await new Promise((resolve, reject) => {
+    const req = http.request(origin + credentials, {
+      method: 'POST', signal: AbortSignal.timeout(5000), headers: {
+        Host: 'site.example.test', Origin: 'http://site.example.test',
+        cookie, 'Content-Type': 'application/json'
+      }
+    }, res => {
+      res.resume();
+      if (res.statusCode !== 403) reject(Error('应拒绝非本机 Host'));
+      else resolve();
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify(setup));
+  });
+  for (const attemptedScope of [scope, null, undefined]) {
+    assert.equal((await configure({ ...setup, scope: attemptedScope }, 409)).code, 'SCOPE_MISMATCH');
+  }
+  for (const invalid of [{ ...setup, clear: true }, { ...setup, key: secret + '\n' },
+    { ...setup, key: {} }, { scope: ownerScope, clear: false }]) await configure(invalid, 422);
+  assert.deepEqual(await configure(setup, 200), { source: 'temporary', scope: ownerScope });
+  assert.deepEqual(await configure({ scope: ownerScope, clear: true }, 200), { source: '', scope: ownerScope });
+  await configure(setup, 200);
+  const configured = await owner(route, null, 200);
+  safe(configured);
+  assert.equal(configured.deepseek.source, 'temporary');
   await student(events, {}, 405);
   // URL 提供其他账号的标识也只能订阅自己。严格比较整个事件，确保没有聊天和个人资料。
   const a = await subscribe(student, events + '?scope=' + ownerScope + '&userId=' + ownerUser.id);
@@ -155,6 +212,8 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   assert.equal(await b.next(), null);
   await owner(events, null, 401);
   await owner(prefix + 'auth/login', login, 200);
+  assert.equal((await owner(route, null, 200)).deepseek.source, '');
+  safe(fs.readFileSync(path.join(data, 'marvis', 'marvis.json'), 'utf8'));
   await browser(route, { action: 'read', id: studio.rooms[0].id, version: 2, scope }, 200);
   assert.deepEqual(await a.next(), { version: 3, scope });
   await a.cancel();
@@ -183,6 +242,7 @@ test('新建工作区 → 学员邀请 → 工作台隔离 → 训练任务 → 
   assert.deepEqual(await reconnect.next(), { version: 3, scope });
   // 保持订阅跨越 SIGTERM，确保长连接不会阻碍服务重启。
   await stop();
+  safe(logs);
   await start();
   assert.ok(fs.readFileSync(boot, 'utf8') === initial, '重启覆盖了初始凭据');
   const again = client();

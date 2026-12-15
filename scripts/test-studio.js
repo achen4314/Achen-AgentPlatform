@@ -355,9 +355,9 @@ test('总任务群存档后原地址可继续交接，消息、未读数、成�
   await post({ ...archive, id: subgroup.id }, 422);
   const messages = store.db.studios[0].studio.rooms[0].messages;
   const filler = n => ({ id: 'filler_' + n, agentId: '', text: '测试内容', at: new Date().toISOString() });
-  while (messages.length < 497) messages.push(filler(messages.length));
+  while (messages.length < 489) messages.push(filler(messages.length));
   await post(archive, 422);
-  messages.push(filler(497));
+  messages.push(filler(489));
   const before = structuredClone(store.db.studios[0]);
   const save = store.save;
   store.save = () => { throw new Error('模拟写盘失败'); };

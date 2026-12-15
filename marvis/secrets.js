@@ -125,7 +125,7 @@ if (!workbuddyKey) missing.push('WORKBUDDY_API_KEY');
 if (missing.length) {
   LOG.warn('secrets.missing', {
     missing,
-    hint: '模型调用将只走本地 mock（功能可用，但回答为模板化内容）'
+    hint: '智谱与 WorkBuddy 未配置。工作台的 DeepSeek 直连和本地演示独立配置。'
   });
 }
 

@@ -1119,12 +1119,13 @@
     crop.className='pixel-pan';
     bar.append(title,close);popup.append(bar,crop);
     viewport.append(root,zoom);container.replaceChildren(viewport,popup);
-    let control;
+    let control,worker;
     const rebuild=()=>{
       const replay=control?.life.meeting?.event;
       control?.destroy();
       const layout=compact&&!zoomed;
       control=mount(root,layout);
+      if(worker)control.setWorker(worker);
       if(replay&&!replay.ambient)control.play(replay);
     };
     function collapse(){
@@ -1158,8 +1159,10 @@
     return Object.assign(dispose,{
       play:e=>control.play(e),say:(...args)=>control.say(...args),
       celebrate:(id,title)=>control.life.celebrate(id,title),
+      deliver:(id,title)=>control.life.deliver(id,title),
       stroll:id=>control.stroll(id),gear:id=>control.adjust(id),
       setAmbient:v=>{ambient=v;control.life.setAmbient(v);},
+      setWorker:id=>{worker=id;control.setWorker(id);},
       pause:v=>{paused=v;control.pause(v);},
       select:id=>{
         selectedId=id;
@@ -1474,6 +1477,20 @@
       }
       const actions={
         life,adjust,redraw:()=>paint(lastFrame[track]),
+        setWorker(id){
+          // 只改变现场显示。工作结束后恢复工牌状态，不中断已经排队的交流。
+          for(const seat of seats){
+            const value=id===seat.id?'working':seat.member.status;
+            if(!Object.hasOwn(states,value)||value===seat.status)continue;
+            seat.status=value;
+            life.byId(seat.id).status=value;
+            const [label,color]=states[value];
+            seat.tag.style.setProperty('--indicator',color);
+            seat.card.title=seat.member.name+' · '+label+' · 双击查看详情';
+            seat.card.setAttribute('aria-label',seat.member.name+'，'+label);
+          }
+          if(paused)paint(lastFrame[track]);
+        },
         pause(value){
           clearTimeout(timer);
           if(!value)timer=setTimeout(animate,50);

@@ -16,6 +16,7 @@ const { METRIC_DEFS } = require('./sports/metrics');
 const GATEWAY = require('./models');
 const automation = require('./automation');
 const studio = require('./studio');
+const deepseek = require('./deepseek');
 
 /* 统计固定按北京时间（UTC+8）切日，不依赖服务器系统时区。 */
 function localDayKey(input = new Date()) {
@@ -352,6 +353,20 @@ function canViewStudio(user) {
   return user && user.status !== 'disabled' && ['owner', 'developer', 'member', 'viewer'].includes(user.role) &&
     store.db.workspaces.some(w => w.id === user.workspaceId);
 }
+// 临时密钥只接受从本机页面直接发往本机监听端口的同源请求。代理上报的客户端 IP 不作为依据。
+function localSecretRequest(req) {
+  const { remoteAddress, localAddress, localPort, encrypted } = req.socket;
+  const loopback = ip => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip);
+  if (!loopback(remoteAddress) || !loopback(localAddress)) return false;
+  if (Object.keys(req.headers).some(name =>
+    /^(?:forwarded|x-forwarded(?:-.*)?|via|proxy-connection|x-real-ip|x-client-ip|true-client-ip|cf-connecting-ip|x-original-host|x-envoy-.*)$/.test(name))) return false;
+  if (req.headersDistinct?.host?.length !== 1 || req.headersDistinct?.origin?.length !== 1) return false;
+  const port = localPort === (encrypted ? 443 : 80) ? '' : ':' + localPort;
+  const host = req.headers.host.toLowerCase();
+  if (!['127.0.0.1', 'localhost', '[::1]'].some(name => host === name + port)) return false;
+  const origin = (encrypted ? 'https://' : 'http://') + host;
+  return req.headers.origin === origin && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin');
+}
 function streamStudio(req, res, user) {
   const { workspaceId, id: userId } = user;
   const account = studioAccount(user);
@@ -489,6 +504,8 @@ async function handle(req, res, url, helpers) {
     }
 
     if (pathname === '/api/marvis/auth/logout' && method === 'POST') {
+      const user = sessionUser(req);
+      if (user?.role === 'owner' && user.status !== 'disabled') deepseek.clear(user);
       const token = parseCookies(req)[COOKIE];
       const h = sessionHash(token);
       store.mutate(db => { db.sessions = db.sessions.filter(s => s.tokenHash !== h && s.token !== token); });
@@ -629,6 +646,27 @@ async function handle(req, res, url, helpers) {
     }
     const ws = store.db.workspaces.find(w => w.id === user.workspaceId);
 
+    if (pathname === '/api/marvis/studio/deepseek') {
+      res.setHeader('Cache-Control', 'no-store');
+      if (method !== 'POST') return send(405, { error: '配置仅支持 POST' });
+      if (!canViewStudio(user) || user.role !== 'owner') return send(403, { error: '仅工作区所有者可配置密钥' });
+      if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json') return send(415, { error: '请使用 JSON 设置密钥' });
+      if (!localSecretRequest(req)) return send(403, { error: '请在本机直接打开工作台设置临时密钥，不要通过代理' });
+      const scope = sha256(studioAccount(user)).slice(0, 16);
+      if (body?.scope !== scope) return send(409, { code: 'SCOPE_MISMATCH', error: '请刷新后核对登录账号', scope });
+      if (u.search || Object.keys(body).length !== 2 || !(body.clear === true || typeof body.key === 'string')) {
+        return send(422, { error: '请提交密钥或清除临时配置' });
+      }
+      try {
+        if (body.clear === true) deepseek.clear(user);
+        else deepseek.configure(user, body.key);
+        return send(200, { scope, source: deepseek.source(user) });
+      } catch (e) {
+        // 不把凭据、原始请求或底层异常交给通用日志和错误响应。
+        if (e.code === 'DEEPSEEK_INVALID_KEY') return send(422, { error: '密钥格式无效，请直接粘贴 DeepSeek API Key' });
+        return send(500, { error: '临时密钥设置失败，请重新核对' });
+      }
+    }
     if (pathname === '/api/marvis/studio' || pathname === '/api/marvis/studio/events') {
       res.setHeader('Cache-Control', 'no-store');
       if (!canViewStudio(user)) return send(403, { error: '无权访问工作台' });
@@ -644,11 +682,12 @@ async function handle(req, res, url, helpers) {
       if (method === 'POST' && (browser || body?.scope !== undefined) && body?.scope !== scope) {
         return send(409, { code: 'SCOPE_MISMATCH', error: '登录账号已切换，请刷新工作台后重试', scope });
       }
+      const notify = () => studioStreams.get(account)?.forEach(push => push());
       return await studio.handle({
-        store, user, pathname, method, body,
+        store, user, pathname, method, body, notify,
         send(status, result) {
           if (status < 200 || status >= 300) return send(status, result);
-          if (method === 'POST') studioStreams.get(account)?.forEach(push => push());
+          if (method === 'POST') notify();
           return send(status, { ...result, scope });
         }
       });

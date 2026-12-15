@@ -50,7 +50,11 @@ const currentRoom=()=>page==='chat'?by(data.rooms,key):null;
 const roomsOf=id=>data.rooms.filter(r=>r.projectId===id);
 const last=r=>r.messages.at(-1);
 const recent=()=>[...data.rooms].sort((a,b)=>(last(b)?.at||'').localeCompare(last(a)?.at||''));
-const status=a=>'<span class="state '+a.status+'">'+states[a.status]+'</span>';
+const workingId=()=>data.missions.find(m=>m.status==='running')?.activeId;
+const status=a=>{
+  const value=a.id&&a.id===workingId()?'working':a.status;
+  return '<span class="state '+value+'">'+states[value]+'</span>';
+};
 const face=(a,cls='')=>'<img class="portrait '+cls+(a.avatar?' custom':'')+'" alt="" src="'+esc(a.avatar||StudioArt.avatar(a.look))+'">';
 const modelName=id=>by(models,id)?.name.replace('Mock · ','本地模拟 · ')||'模型不可用';
 const write=(...args)=>writable?btn(...args):'';
@@ -74,6 +78,7 @@ async function request(payload){
   return out;
 }
 function accept(out){
+  keySource=out.deepseek?.source||'';
   data=out.studio;models=out.models;user=out.user;writable=user.role!=='viewer';
   if(!active().some(a=>a.id===selected))selected=active()[0]?.id;
 }
@@ -94,9 +99,25 @@ async function save(body){
       if(e.code==='VERSION_CONFLICT'){
         const previous=data,fresh=await request();
         accept(fresh);
+        const before=by(previous.missions,body.id),now=by(data.missions,body.id);
+        if(body.action==='missionStart'||body.action==='missionResume'){
+          lastAttempt=null;
+          if(body.action==='missionStart'){
+            draftMission={...body,allowExternal:false};
+            missionForm();
+          }else if(now)missionDetail(now);
+          else {dialog.close();render();}
+          throw Error('其他窗口已更新工作台，请重新核对成员、任务和本轮授权。');
+        }
+        if(before&&now&&before.attempt===now.attempt&&(
+          (body.action==='missionStop'&&now.status==='running')||
+          (body.action==='missionEdit'&&now.title===before.title&&now.goal===before.goal))){
+          const saved=await request({...payload,version:data.version});
+          accept(saved);lastAttempt=null;return saved;
+        }
         // 不让旧编辑器在第二次提交时借用新版本号覆盖别人刚改过的记录。
         const kind=body.action==='remove'?body.kind:body.action;
-        const list=({agent:'agents',file:'files',task:'tasks',project:'projects',memory:'memories',room:'rooms',handoff:'tasks'})[kind];
+        const list=({agent:'agents',file:'files',task:'tasks',project:'projects',memory:'memories',room:'rooms',handoff:'tasks',missionEdit:'missions'})[kind];
         if(body.id&&list&&JSON.stringify(by(previous[list],body.id))!==JSON.stringify(by(data[list],body.id))&&submit?.isConnected){
           const f=submit.form;
           if(f){
@@ -110,7 +131,7 @@ async function save(body){
         if(!dialog.open && page!=='edit')render();
         throw Error('另一个页面已保存改动。请核对内容后再提交。');
       }
-      if(e.code!=='EXTERNAL_CONFIRM')throw e;
+      if(e.code!=='EXTERNAL_CONFIRM'||body.action!=='send')throw e;
       if(!confirm('将向所选外部模型发送本次问题、此会话中该成员与同一供应商最近最多 4 轮外部问答、工牌、角色记忆和项目简介，可能产生费用。确认发送？'))throw Error('已取消外部调用，草稿已保留。');
       out=await request({...payload,allowExternal:true});
     }
@@ -129,6 +150,7 @@ function rail(){
   return '<div class="pair brand">'+mark+iconBtn('fold','折叠或展开导航','panel','','desktop')+iconBtn('dismiss','收起导航','close','','mobile')+'</div>'+
     (writable?btn('newRoom','<span>新会话</span>','plus','nav new','','title="新会话"'):'')+
     nav('team','team','智能体团队',null,['team','edit','warehouse'].includes(page))+
+    nav('missions','spark','团队任务',null,page==='missions',data.missions.some(m=>m.status==='running')?'<span class="runDot"></span>':'')+
     nav('projects','folder','项目',projectOpen,!!p||page==='projects')+
     (projectOpen?'<div class="branches">'+join(data.projects,x=>link(projectHref(x),x.name,'folder',p===x.id?'active':''))+write('addProject','新建项目','plus','muted')+'</div>':'')+
     nav('tasks','tasks','工作台',tasksOpen,page==='tasks')+
@@ -143,10 +165,198 @@ function badge(a,live=false){
   const meta=[['模型',modelName(a.modelId)],['语言风格',a.style||'未填写'],['Skills',a.skills.join('、')||'未分配']];
   return '<article class="badge" '+(live?'':'tabindex="0" role="button" data-act="details" aria-label="查看成员记忆与项目关系"')+'><div class="ribbon"><span>ACHEN AGENT</span><span>智能体工牌</span></div><div class="badgeBody"><div class="badgePerson">'+face(a)+'<strong>'+esc(a.name||'新成员')+'</strong><span>'+esc(a.role||'角色待定')+'</span>'+status(a)+'</div><dl>'+join(meta,([name,v])=>'<dt>'+name+'</dt><dd title="'+esc(v)+'">'+esc(v)+'</dd>')+'</dl><div class="code"><span class="bars"></span>LV · '+String(a.serial).padStart(3,'0')+'</div></div></article>';
 }
+// 团队任务：页面只发送一次指令。阶段、执行者、任务结果和用量始终取自服务端。
+let keySource='', draftMission, focusedMission='';
+const missionById=id=>by(data.missions,id);
+const currentMission=()=>data.missions.find(m=>m.status==='running')||missionById(focusedMission)||data.missions[0];
+const stageNames={plan:'拆解目标',work:'执行分工',summary:'汇总成果',done:'已交付'};
+const missionStates={done:'已交付',failed:'执行失败',interrupted:'执行中断',stopped:'已停止'};
+const providerName=m=>m.provider==='deepseek'?'DeepSeek Flash':'本地演示';
+const progressText=m=>m.status==='running'?stageNames[m.phase]:missionStates[m.status];
+const sampleGoal='为虚构的周末跑步训练营准备一版招募文案、现场签到流程和开营核对清单。时间、地点和人数均待定，请保留待填项。';
+const missionSettings=()=>user.role==='owner'?btn('deepseek','DeepSeek 设置','model','outline'):'';
+const localKeyPage=()=>['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+function teamSettings(){
+  const people=active().filter(onDuty);
+  if(!people.length)return notice('请先在成员工牌将至少一位成员设为在岗。');
+  form('编辑团队','team',input('teamName','团队名称',data.teamName,48,true)+
+    select('leadId','默认主智能体',data.leadId,optionsFor(people))+
+    '<p class="hint">修改后用于新任务，正在执行的任务保留原来的主智能体。</p>'+missionSettings());
+}
+function deepseekSettings(){
+  if(user.role!=='owner')return;
+  if(!localKeyPage())return modal('DeepSeek 设置','<p class="copy">仅可从运行工作台的电脑直接访问本机地址来输入临时密钥。远程使用时请由管理员在服务端配置 DEEPSEEK_API_KEY。</p>');
+  const source=keySource==='temporary'?'已临时配置':keySource==='server'?'已通过服务端配置':'未配置';
+  modal('DeepSeek 设置','<form id="keyForm" class="form" autocomplete="off">'+
+    '<div class="line">'+ic('model')+'<b>DeepSeek Flash</b><span class="pill">'+source+'</span></div>'+
+    '<label class="field">临时 API Key<input type="password" name="credential" required maxlength="258" autocomplete="new-password" spellcheck="false" placeholder="粘贴后保存，不会显示原密钥"></label>'+
+    '<p class="hint">仅限在本机输入。临时密钥只在当前账号的服务进程内存里，退出登录或重启后失效。保存仅检查格式，需要实际请求才能验证。也可以在服务端配置 DEEPSEEK_API_KEY。</p>'+
+    '<div class="dialogFoot">'+(keySource==='temporary'?btn('forgetKey','清除临时密钥','','danger'):'')+
+    btn('close','取消','','outline')+'<button type="submit" class="primary">保存临时密钥</button></div></form>');
+}
+async function setKey(f){
+  if(pending)return;
+  if(!localKeyPage()||user.role!=='owner')throw Error('仅限所有者在本机设置密钥。');
+  const field=f?.elements.credential;
+  const body=field?{key:field.value.trim(),scope}:{clear:true,scope};
+  if(field)field.value='';
+  pending=true;
+  try{
+    const res=await fetch('/api/marvis/studio/deepseek',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const out=await res.json();
+    if(res.status===401||out.code==='SCOPE_MISMATCH')return location.reload();
+    if(!res.ok)throw Error(out.error||'未能设置，请稍后重试。');
+    keySource=out.source;
+    accept(await request());
+    dialog.close();render();
+    if(draftMission)missionForm();
+    notice(field?'已临时配置。首次调用后才能验证。':'临时密钥已清除。');
+  }finally{pending=false;}
+}
+function missionForm(copy){
+  if(data.missions.some(m=>m.status==='running'))return watchMission(currentMission());
+  const projects=data.projects.filter(p=>actors(p).length>=2);
+  if(!projects.length)return modal('下达任务','<p>需要一个至少有两位在岗成员的项目。</p>'+btn('addProject','新建项目','plus','primary mt'));
+  const draft=copy||draftMission||{};
+  const lead=draft.leadId||data.leadId;
+  const p=by(projects,draft.projectId)||projects.find(p=>p.agentIds.includes(lead))||projects[0];
+  const options=Object.fromEntries(projects.map(p=>[p.id,p.name]));
+  const provider=keySource?(draft.provider||'deepseek'):'mock';
+  modal('下达团队任务','<form id="missionForm" class="form">'+
+    '<div class="pair"><div class="line grow" id="leadIntro"></div>'+btn('sampleMission','填入示例','spark','outline')+'</div>'+
+    area('goal','交给主智能体',draft.goal||'',4000,true,4,'一句话说明目标、限制和你希望收到的成果')+
+    '<div class="two">'+select('projectId','所属项目',p.id,options)+select('leadId','主智能体',lead,optionsFor(actors(p)))+'</div>'+
+    '<details class="missionOptions"><summary>'+ic('right')+'<span id="teamCount"></span></summary>'+
+      input('title','任务名称（选填）',draft.title||'',120,false,'默认取目标首行，可随时改名')+
+      '<p class="hint">选择 1 至 5 位候选成员，主智能体根据角色分配工作。</p><div class="chips" id="workerList"></div></details>'+
+    '<div class="pair wrap">'+select('provider','执行模型',provider,{mock:'本地演示 · 无费用',...(keySource?{deepseek:'DeepSeek Flash'}:{})})+missionSettings()+'</div>'+
+    '<p id="mockNote" class="hint">本地模板预演，不调用外部模型。'+(keySource?'':'连接 DeepSeek 后可使用真实模型。')+'</p>'+
+    '<label id="consent" class="check consent"><input name="allowExternal" type="checkbox"><span>本轮统一使用 DeepSeek。允许发送任务目标、所选成员的姓名、角色、技能、风格和本次成果，最多 5 次调用，可能计费。请勿填写真实学员资料。</span></label>'+
+    '<div class="dialogFoot">'+btn('close','取消','','outline')+'<button type="submit" class="primary">开始执行</button></div></form>');
+  const f=$('#missionForm'),els=f.elements;
+  const workers=()=>{
+    const list=actors(project(els.projectId.value)).filter(a=>a.id!==els.leadId.value);
+    const main=agent(els.leadId.value);
+    $('#leadIntro').innerHTML=face(main,'smallPic')+'<b class="clip">'+esc(main.name)+' · 主智能体</b>';
+    const valid=draft.workerIds?.filter(k=>list.some(a=>a.id===k));
+    $('#workerList').innerHTML=join(list,(a,i)=>'<label class="check"><input type="checkbox" name="workerIds" value="'+a.id+'" '+((valid?.length?valid.includes(a.id):i<5)?'checked':'')+'>'+esc(a.name)+'</label>');
+    count();
+  };
+  function count(){
+    els.allowExternal.checked=false;
+    $('#teamCount').textContent='名称与分工 · '+f.querySelectorAll('[name=workerIds]:checked').length+' 位候选成员';
+  }
+  function selectProvider(){
+    const real=els.provider.value==='deepseek';
+    $('#consent').hidden=!real;els.allowExternal.checked=false;els.allowExternal.required=real;
+    $('#mockNote').hidden=real;
+  }
+  els.projectId.onchange=()=>{els.leadId.innerHTML=pick(lead,optionsFor(actors(project(els.projectId.value))));workers();};
+  els.leadId.onchange=workers;
+  $('#workerList').onchange=count;
+  els.provider.onchange=selectProvider;
+  workers();selectProvider();
+  els.goal.focus();
+}
+function readMission(f){
+  const fd=new FormData(f);
+  const b={...Object.fromEntries(fd),workerIds:fd.getAll('workerIds'),allowExternal:fd.has('allowExternal')};
+  if(!b.title.trim())delete b.title;
+  return b;
+}
+async function startMission(f){
+  const b=readMission(f);
+  if(!b.workerIds.length||b.workerIds.length>5)throw Error('请在「名称与分工」中勾选 1 至 5 位成员。');
+  const out=await save({action:'missionStart',...b});
+  draftMission=null;
+  watchMission(missionById(out.id));
+}
+function watchMission(m){
+  if(!m)return;
+  focusedMission=m.id;panel='mission';selected=m.leadId;
+  go('team/'+m.leadId+'?mode='+mode);
+}
+function missionBar(){
+  const m=currentMission();
+  if(!m)return '';
+  const live=m.status==='running', actor=agent((live&&m.activeId)||m.leadId);
+  const step=m.steps.find(t=>!t.result);
+  const subtitle=live?actor.name+' · '+(step?.title||stageNames[m.phase]):m.error||m.title;
+  const count=m.steps.filter(x=>x.result).length;
+  return '<div class="missionBar '+esc(m.status)+'">'+face(actor,'smallPic')+
+    '<div class="grow" aria-live="polite"><div class="line"><b class="clip">'+esc(live?m.title:progressText(m))+'</b><small>'+providerName(m)+'</small></div><span class="clip">'+esc(subtitle)+'</span></div>'+
+    (live&&m.steps.length?'<span class="metric">'+count+' / '+m.steps.length+'</span>':'')+
+    (live?write('missionStop','停止','','outline',m.id):'')+
+    btn('missionDetail',m.status==='done'?'查看成果':live?'进度':'详情','','outline',m.id)+'</div>';
+}
+function missionSteps(m,small=false){
+  return '<div class="missionSteps">'+join(m.steps,(s,i)=>{
+    const member=agent(s.agentId),t=by(data.tasks,s.taskId);
+    const state=s.result?'已提交':m.status==='running'&&s===m.steps.find(x=>!x.result)?'执行中':'待处理';
+    const title=t?.title||s.title;
+    const edited=s.result&&t&&(title!==s.title||t.instruction!==s.instruction);
+    return '<article class="step '+(s.result?'delivered':state==='执行中'?'executing':'')+'"><div class="line">'+face(member,'smallPic')+
+      '<div class="grow"><b>'+esc(title)+'</b><div><small>'+esc(member.name)+' · '+state+'</small></div></div>'+
+      (!small&&t&&writable?iconBtn('taskEdit','编辑子任务 '+(i+1),'edit',s.taskId):'')+'</div>'+
+      (small?'':'<p class="hint">'+esc(t?.instruction||s.instruction)+'</p>'+
+        (edited?'<p class="hint">看板已编辑。交付时的任务为「'+esc(s.title)+'」，要求为「'+esc(s.instruction)+'」。</p>':''))+
+      (s.note?'<p class="stepNote">'+esc(s.note)+'</p>':'')+
+      (s.result&&!small?'<details><summary>'+ic('right')+'查看提交内容</summary><div class="report">'+StudioReport.render(s.result)+'</div></details>':'')+'</article>';
+  })+'</div>';
+}
+function missionSide(){
+  const m=currentMission();
+  if(!m)return '';
+  return '<div class="missionSide"><div class="pair"><span class="pill">'+progressText(m)+'</span><small>'+providerName(m)+'</small></div>'+
+    '<h2>'+esc(m.title)+'</h2><small>'+esc(agent(m.leadId).name)+' · 主智能体</small>'+
+    (m.error?'<p class="err">'+esc(m.error)+'</p>':'')+
+    (m.steps.length?missionSteps(m,true):'<p class="hint">'+(m.status==='running'?'主智能体正在分解目标，选择执行成员。':'尚未产生分工。')+'</p>')+
+    btn('missionDetail',m.summary?'查看完整成果':'任务详情','file','primary full',m.id)+link('#/missions','全部团队任务','tasks')+'</div>';
+}
+function missionList(){
+  return header('团队任务',write('missionNew','下达任务','plus','primary'),'主智能体指令与团队交付')+
+    '<div class="stack">'+(join(data.missions,m=>'<article class="item card missionItem"><div class="pair"><h3 class="grow">'+esc(m.title)+'</h3><span class="pill">'+progressText(m)+'</span></div>'+
+      '<small>'+esc(project(m.projectId)?.name)+' · '+esc(agent(m.leadId).name)+' · '+providerName(m)+' · '+esc(new Date(m.createdAt).toLocaleString('zh-CN'))+'</small><p class="brief">'+esc(m.goal)+'</p>'+
+      '<div class="line wrap">'+btn('missionDetail',m.summary?'查看成果':'详情','file','primary',m.id)+write('missionEdit','编辑','edit','outline',m.id)+
+      (m.status==='running'?btn('watchMission','回到现场','play','outline',m.id):write('repeatMission','重新发起','play','outline',m.id))+'</div></article>')||
+      empty('在「下达任务」里写下目标，主智能体会分工、跟进并汇总成果。'))+'</div>';
+}
+function missionDetail(m){
+  const live=m.status==='running';
+  const room=data.rooms.find(r=>r.messages.some(v=>v.missionId===m.id));
+  modal(m.title,'<div class="missionDetail" data-mission="'+m.id+'"><div class="pair wrap"><span class="pill">'+progressText(m)+'</span>'+
+    '<small>'+esc(agent(m.leadId).name)+' · '+providerName(m)+(m.provider==='deepseek'?' · 已发起 '+m.calls+' 次 · 已回报 '+m.tokens+' tokens':'')+'</small></div>'+
+    '<p class="copy">'+esc(m.goal)+'</p>'+(m.originalGoal!==m.goal?'<p class="hint">本次原始指令为「'+esc(m.originalGoal)+'」。修改后的目标仅用于重新发起。</p>':'')+
+    (m.error?'<p class="err">'+esc(m.error)+'</p>':'')+
+    (m.summary?'<div class="pair wrap"><h3>主智能体汇总</h3><div class="line wrap">'+
+      (room&&!workingId()?btn('missionReplay','回放协作','play','outline',m.id):'')+
+      btn('downloadMission','导出 Markdown','download','outline',m.id)+'</div></div><section class="report">'+StudioReport.render(m.summary)+'</section>':'')+
+    '<h3>执行与交接</h3>'+(m.steps.length?missionSteps(m):'<p class="hint">'+(live?'正在拆解目标…':'暂无分工')+'</p>')+
+    (room?link('#/chat/'+room.id,'查看项目群与回放','chat','row'):'')+
+    '<div class="dialogFoot">'+write('missionEdit','编辑任务','edit','outline',m.id)+
+    (live?write('missionStop','停止任务','','danger',m.id):
+      (m.status!=='done'&&m.originalGoal===m.goal?write('missionResume','继续执行','play','primary',m.id):'')+
+      write('repeatMission','重新发起','plus','outline',m.id))+'</div></div>');
+}
+function missionEdit(m){
+  form('编辑团队任务','missionEdit',input('title','任务名称',m.title,120,true)+
+    (m.status==='running'?'<p class="hint">可随时改名。修改目标前请先停止当前执行。</p>':
+      area('goal','任务目标',m.goal,4000,true,5)+'<p class="hint">历史成果与原始指令保留。修改目标后可重新发起。</p>'),m.id);
+}
+function downloadMission(m){
+  const body=['# '+m.title,m.originalGoal,'## 主智能体汇总',m.summary,'## 协作记录',
+    ...m.steps.flatMap((s,i)=>['### '+(i+1)+'. '+s.title+' · '+agent(s.agentId).name,s.instruction,s.result,s.note])].join('\n\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([body],{type:'text/markdown;charset=utf-8'}));
+  a.download=m.title.slice(0,80).replace(/[\\/:*?"<>|]/g,'_')+'.md';
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+
 function teamSide(){
   const a=selectedAgent();
-  const tabs='<h3>团队</h3>'+btn('tabTeam','智能体管理','','nav '+(panel==='team'?'active':''))+btn('tabModel','模型与工具','','nav '+(panel==='models'?'active':''));
-  if(panel==='models')return tabs+'<div class="section">对话模型</div>'+join(models,m=>'<div class="item card"><b>'+esc(modelName(m.id))+'</b><br><small>'+(m.available?(m.provider==='mock'?'本地可用':'已配置'):'暂不可用')+'</small></div>')+
+  const tabs='<h3>团队</h3>'+btn('tabTeam','智能体管理','','nav '+(panel==='team'?'active':''))+(currentMission()?btn('tabMission','团队任务进度','spark','nav '+(panel==='mission'?'active':'')):'')+btn('tabModel','模型与工具','','nav '+(panel==='models'?'active':''));
+  if(panel==='mission'&&currentMission())return tabs+missionSide();
+  if(panel==='models')return tabs+missionSettings()+'<div class="section">对话模型</div>'+join(models,m=>'<div class="item card"><b>'+esc(modelName(m.id))+'</b><br><small>'+(m.available?(m.provider==='mock'?'本地可用':'已配置'):'暂不可用')+'</small></div>')+
     '<div class="section">工作台工具</div>'+link('/workbench#/knowledge','知识检索','book')+link('#/tasks','任务跟踪','tasks')+(user.role!=='member'?link('/marvis.html#/models','模型控制台','model')+link('/marvis.html#/tools','体育工具','gym'):'')+'<p class="hint">在成员工牌中切换对话模型。外部模型须在发送前确认。</p>';
   return tabs+badge(a)+write('edit','编辑成员','','outline full',a.id)+
     '<div class="separator"></div>'+btn('memory','记忆管理'+ic('panel'),'file','row',a.id)+btn('relations','项目关系'+ic('panel'),'folder','row',a.id)+
@@ -160,7 +370,10 @@ function header(title,actions='',sub=''){
 }
 function team(){
   const list=active(),num=Math.floor(list.findIndex(a=>a.id===selected)/8);
-  return header('智能体团队',write('addAgent','新增成员','','primary'))+
+  return '<div class="pair top teamHead"><div class="line grow"><h1 class="clip" title="'+esc(data.teamName)+'">'+esc(data.teamName)+'</h1>'+
+    (writable?iconBtn('teamEdit','编辑团队名称和主智能体','edit'):'')+'</div>'+
+    write('addAgent','新增成员','','outline')+write('missionNew','下达任务','spark','primary')+'</div>'+
+    '<div id="missionBar">'+missionBar()+'</div>'+
     '<div class="pair wrap"><div class="label"><h2>工作场景</h2><small>'+list.length+' 位成员</small></div><div class="line controls">'+
     btn('mode',mode==='office'?'健身房':'办公室',mode==='office'?'gym':'office')+btn('pause',paused?'继续动画':'暂停动画')+btn('warehouse','智能体仓')+'</div></div>'+
     '<section class="scenePanel '+(list.length>6?'largeTeam':'')+'"><div id="scene"></div><div id="sceneActions">'+sceneActions()+'</div></section><div id="sceneNews">'+sceneNews()+'</div>'+(list.length>8?'<div class="centered">'+join(Array.from({length:Math.ceil(list.length/8)}),(_,i)=>btn('select','第 '+(i+1)+' 组','',i===num?'active':'',list[i*8].id))+'</div>':'')+
@@ -171,12 +384,12 @@ let roaming=true,shownIds=[],nextEvent,scope,stream,latestVersion=0,updateTimer,
 const onDuty=a=>a&&!a.archived&&!['offline','break'].includes(a.status);
 const actors=r=>r.agentIds.map(agent).filter(onDuty);
 const optionsFor=list=>Object.fromEntries(list.map(a=>[a.id,a.name+' · '+a.role]));
-const transferable=t=>!!(t.projectId&&t.status!=='done'&&onDuty(agent(t.agentId))&&project(t.projectId)?.agentIds.includes(t.agentId));
+const transferable=t=>!!(t.projectId&&t.status!=='done'&&missionById(t.missionId)?.status!=='running'&&onDuty(agent(t.agentId))&&project(t.projectId)?.agentIds.includes(t.agentId));
 function eventFor(r,m){
   if(!r||!m?.eventId)return null;
   const [one,two]=r.messages.filter(x=>x.eventId===m.eventId);
   if(!one||!two)return null;
-  return {id:m.eventId,roomId:r.id,fromId:one.agentId,toId:two.agentId,kind:m.kind,first:one.text,second:two.text};
+  return {id:m.eventId,roomId:r.id,fromId:one.agentId,toId:two.agentId,kind:m.kind,first:one.text,second:two.text,missionId:m.missionId};
 }
 function eventById(id){
   if(!id)return null;
@@ -185,12 +398,34 @@ function eventById(id){
     if(e)return e;
   }
 }
+// 实时与回放使用同一批群聊记录。回放只排动画，不提交任务或调用模型。
+function missionEvents(room,match){
+  const played=new Set(),events=[];
+  for(const msg of room.messages){
+    if(!msg.missionId||!match(msg))continue;
+    if(msg.eventId){
+      if(!played.has(msg.eventId))events.push(eventFor(room,msg));
+      played.add(msg.eventId);
+    }else if(msg.agentId!==missionById(msg.missionId)?.leadId){
+      events.push({kind:'handoff',single:true,toId:msg.agentId,second:msg.text,roomId:room.id});
+    }
+  }
+  return events.filter(Boolean);
+}
+function replayMission(m){
+  if(workingId())return notice('当前正在执行团队任务，完成后可回放。');
+  const events=data.rooms.flatMap(r=>missionEvents(r,msg=>msg.missionId===m.id));
+  const cast=[...new Set(events.flatMap(e=>[e.fromId,e.toId]).filter(Boolean))];
+  if(!events.length||cast.some(id=>!agent(id)||agent(id).archived))throw Error('部分角色或记录已归档，请在项目群查看原文。');
+  nextEvent={events,cast,leadId:m.leadId,title:m.title};
+  watchMission(m);
+}
 function sceneActions(){
   const a=selectedAgent();
   const hint=mode==='gym'?'点器械旁的哑铃可调整动作':'点空地让成员走过去，或直接拖动人物';
   return '<div class="stageTools"><div class="whoNow">'+face(a)+'<div class="grow"><b class="clip">'+esc(a.name)+'</b><small class="clip">'+esc(a.role)+'</small></div></div>'+
     '<div class="sceneOps">'+btn('walk','走动','walk','outline',a.id,'title="走到前排，再点一次返回"')+
-    (mode==='gym'?btn('gear','器械','gym','outline',a.id):btn('ambient',roaming?'漫游中':'已驻足','spark',roaming?'lit':'outline','','aria-pressed="'+roaming+'" title="开关空闲成员的自动走动和问候"'))+
+    (mode==='gym'?btn('gear','器械','gym','outline',a.id):currentMission()?.status==='running'?btn('tabMission','分工','tasks','outline'):btn('ambient',roaming?'漫游中':'已驻足','spark',roaming?'lit':'outline','','aria-pressed="'+roaming+'" title="开关空闲成员的自动走动和问候"'))+
     write('exchange','交流','chat','outline')+write('handoff','交接','handoff','primary')+'</div></div>'+
     '<div class="stageNote"><span>'+hint+'</span><span id="liveState" class="liveState" role="status"></span></div>';
 }
@@ -200,7 +435,7 @@ function sceneNews(){
   const m=last(r),e=eventFor(r,m);
   return '<div class="stageNews">'+face(agent(m.agentId),'smallPic')+
     '<a class="grow" href="#/chat/'+r.id+'"><b class="clip">'+esc(project(r.projectId)?.name||r.name)+' · '+esc(e?(e.kind==='handoff'?'任务交接':'成员交流'):agent(m.agentId).name)+'</b>'+
-    '<span class="clip">'+esc(m.text)+'</span></a>'+btn('replay',e?'回放':'看气泡','play','outline',m.id)+'</div>';
+    '<span class="clip">'+esc(Array.from(m.text).slice(0,120).join(''))+'</span></a>'+btn('replay',e?'回放':'看气泡','play','outline',m.id)+'</div>';
 }
 function refreshStrip(){
   const tools=$('#sceneActions');
@@ -213,16 +448,32 @@ function draw(ev){
   sceneEnd?.();
   const list=active(),offset=Math.floor(list.findIndex(a=>a.id===selected)/8)*8;
   const seats=list.slice(offset,offset+8);
+  const mission=currentMission();
+  if(mission?.status==='running'||ev?.cast){
+    const cast=ev?.cast||[mission.leadId,...mission.workerIds];
+    for(const id of cast){
+      if(!agent(id)||agent(id).archived||seats.some(a=>a.id===id))continue;
+      if(seats.length===8)seats.splice(seats.findLastIndex(a=>!cast.includes(a.id)&&a.id!==selected),1);
+      seats.push(agent(id));
+    }
+  }
   if(ev)for(const id of [ev.fromId,ev.toId]){
     if(!agent(id)||agent(id).archived||seats.some(a=>a.id===id))continue;
     if(seats.length===8)seats.splice(seats.findLastIndex(a=>![ev.fromId,ev.toId,selected].includes(a.id)),1);
     seats.push(agent(id));
   }
   shownIds=seats.map(a=>a.id);
-  sceneEnd=StudioArt.scene($('#scene'),{agents:seats,selectedId:selected,paused,mode,ambient:roaming,
+  const live=currentMission()?.status==='running';
+  sceneEnd=StudioArt.scene($('#scene'),{agents:seats,selectedId:selected,paused,mode,ambient:roaming&&!live,
     onSelect:id=>choose(id,true),onOpen:id=>{choose(id,true);details();},onNotice:notice,
     onRoom:id=>go('chat/'+id),onEquipment:(id,state)=>{choose(id,true);notice(StudioLife.stationNames[state.station]+'已应用，仅演示动作。');}});
-  if(ev)showEvent(ev);
+  sceneEnd.setWorker(workingId());
+  if(ev?.events){
+    ev.events.forEach(showEvent);
+    sceneEnd.deliver(ev.leadId,ev.title);
+    notice(paused?'已载入回放，点「继续动画」观看。':'正在回放分工与交接，不会再次调用模型。');
+  }else if(ev)showEvent(ev);
+  else if(live)sceneEnd.say(currentMission().activeId,progressText(currentMission())+'中…');
   pingLabel();
 }
 function choose(id,fromScene=false){
@@ -340,6 +591,24 @@ function pingLabel(){
   el.textContent=live?'实时同步':!navigator.onLine?'网络已断开':'连接中';
   el.classList.toggle('live',live);
 }
+function syncMission(prev){
+  const m=currentMission(),prior=m&&by(prev.missions,m.id);
+  const live=m?.status==='running';
+  if(live&&prior?.status!=='running'){
+    focusedMission=m.id;panel='mission';draw();
+  }
+  if(!live&&prior?.status==='running')sceneEnd?.setAmbient(roaming);
+  if(workingId()!==prev.missions.find(x=>x.status==='running')?.activeId){
+    sceneEnd?.setWorker(workingId());
+    document.querySelectorAll('.members .member').forEach(el=>{
+      const a=agent(el.dataset.id);
+      if(a)el.querySelector('.state').outerHTML=status(a);
+    });
+  }
+  $('#missionBar').innerHTML=missionBar();
+  $('.context').innerHTML=side();
+}
+const pauseSync=()=>pending||page==='edit'||!!document.querySelector('dialog[open]:not(:has(.missionDetail)):not(.pixel-viewer)');
 // 事件流只传本人工作台版本，数据始终从需要登录的接口重新读取。
 function scheduleSync(delay=100){
   clearTimeout(updateTimer);
@@ -348,20 +617,41 @@ function scheduleSync(delay=100){
 }
 async function refreshRemote(){
   if(latestVersion<=data.version||syncing||document.hidden)return;
-  if(pending||document.querySelector('dialog[open]')||page==='edit')return scheduleSync(900);
+  if(pauseSync())return scheduleSync(900);
   if(page==='history'&&$('#filter')?.value)return scheduleSync(1500);
   syncing=true;
   let retry=400;
   try{
     const prev=data,out=await request();
-    if(pending||prev!==data||document.querySelector('dialog[open]')||page==='edit')return;
+    if(prev!==data||pauseSync())return;
     if(out.scope!==scope)return location.reload();
     if(out.studio.version<=data.version)return;
     accept(out);
+    const visibleMission=dialog.open&&$('.missionDetail',dialog)?.dataset.mission;
+    if(visibleMission){
+      const pos=dialog.scrollTop;
+      const open=[...dialog.querySelectorAll('details')].map(d=>d.open);
+      missionDetail(missionById(visibleMission));
+      dialog.querySelectorAll('details').forEach((d,i)=>d.open=!!open[i]);
+      dialog.scrollTop=pos;
+    }
     const r=recent().find(r=>last(r)?.agentId&&last(r).id!==by(prev.rooms,r.id)?.messages.at(-1)?.id);
     const ev=r&&(eventFor(r,last(r))||{kind:'message',toId:last(r).agentId,second:last(r).text,roomId:r.id});
-    if(page==='team'&&JSON.stringify(prev.agents)===JSON.stringify(data.agents)){
+    if(page==='team'&&prev.teamName===data.teamName&&JSON.stringify(prev.agents)===JSON.stringify(data.agents)){
       $('.rail').innerHTML=rail();refreshStrip();
+      syncMission(prev);
+      for(const room of data.rooms){
+        const previous=by(prev.rooms,room.id);
+        if(previous?.messages.at(-1)?.id===last(room)?.id)continue;
+        const known=new Set(previous?.messages.map(v=>v.id));
+        missionEvents(room,msg=>!known.has(msg.id)).forEach(showEvent);
+      }
+      const finished=data.missions.find(x=>x.status==='done'&&by(prev.missions,x.id)?.status==='running');
+      if(finished){
+        sceneEnd?.deliver(finished.leadId,finished.title);
+        notice('主智能体已完成汇总，点击「查看成果」阅读或导出。');
+      }
+      if(r&&last(r)?.missionId)return;
       if(ev&&[ev.fromId,ev.toId].filter(Boolean).every(id=>shownIds.includes(id)))showEvent(ev);
       else if(!paused){
         const done=data.tasks.find(t=>t.status==='done'&&by(prev.tasks,t.id)?.status!=='done'&&shownIds.includes(t.agentId)&&onDuty(agent(t.agentId)));
@@ -467,7 +757,7 @@ function chat(r){
     '<div class="card mention" hidden>'+join(r.agentIds,id=>{const a=agent(id);return btn('mentionSelect',face(a)+'<span class="clip">'+esc(a.name)+'</span>'+status(a),'','row',id,(a.archived||['offline','break'].includes(a.status))?'disabled':'');})+'</div></form>';
   let foot=writable?composer:'<p class="hint">观察员账号只能查看会话。</p>';
   if(r.frozen)foot='<div class="pair wrap"><span class="hint">只读存档 · 可回放历史消息</span>'+link(projectHref(p),'返回总任务群','chat','button outline')+'</div>';
-  else if(writable&&r.main&&r.messages.length>=498){
+  else if(writable&&r.main&&r.messages.length>=490){
     foot='<div class="pair wrap"><span class="hint">已用 '+r.messages.length+' / 500 条。存档后可继续对话和交接。</span>'+btn('archiveMessages','存档并继续','folder','outline',r.id)+'</div>'+foot;
   }
   return heading+'<div class="scroll" role="log">'+(messages||blank+prompt)+'</div><div class="err" role="alert"></div>'+foot;
@@ -482,9 +772,11 @@ function tasks(){
   const p=project(key);
   const list=data.tasks.filter(t=>(!p||p.id===t.projectId)&&(!taskFilter||taskFilter===t.status));
   return header(p?.name||'工作台',write('taskNew','新建任务','plus','primary',p?.id||''),'任务看板')+
-    '<div class="chips">'+join(Object.entries({'':'全部',...stages}),([k,v])=>btn('filterTask',v,'',taskFilter===k?'active':'outline',k))+'</div><div class="stack mt">'+
+    '<div class="chips">'+join(Object.entries({'':'全部',...stages}),([k,v])=>btn('filterTask',v,'',taskFilter===k?'active':'outline',k))+link('#/missions','团队任务','spark','button outline')+'</div><div class="stack mt">'+
     (list.length?join(list,t=>'<article class="item card"><div class="pair"><div class="grow"><h3>'+esc(t.title)+'</h3><small>'+esc(project(t.projectId)?.name||'个人待办')+' · '+esc(agent(t.agentId)?.name||'未指派')+'</small></div><span class="pill">'+stages[t.status]+'</span>'+write('taskEdit','编辑','','outline',t.id)+'</div>'+
-      '<div class="taskExtras">'+(transferable(t)?write('handoff','交接任务','handoff','outline',t.id):'')+
+      (t.instruction?'<p class="hint mt">'+esc(t.instruction)+'</p>':'')+
+      (t.result?'<details><summary>'+ic('right')+'执行结果</summary><p class="copy">'+esc(t.result)+'</p></details>':'')+
+      '<div class="taskExtras">'+(t.missionId?btn('missionDetail','团队任务详情','spark','outline',t.missionId):'')+(transferable(t)?write('handoff','交接任务','handoff','outline',t.id):'')+
       (t.status==='done'&&onDuty(agent(t.agentId))?btn('celebrate','看庆祝','spark','outline',t.id):'')+
       (t.history?.length?btn('transferLog','交接记录 · '+t.history.length,'clock','outline',t.id):'')+'</div></article>'):empty('暂无符合条件的任务'))+'</div>';
 }
@@ -510,6 +802,7 @@ function render(){
   const r=currentRoom();
   let content;
   if(page==='team')content=team();
+  else if(page==='missions')content=missionList();
   else if(page==='edit')content=editor();
   else if(r)content=chat(r);
   else if(page==='history')content=allRooms();
@@ -551,7 +844,7 @@ function routeChanged(){
     const m=new URLSearchParams(params).get('mode');
     if(m==='gym'||m==='office')mode=m;
     if(key&&active().some(a=>a.id===key))selected=key;
-    panel='team';
+    panel=focusedMission||currentMission()?.status==='running'?'mission':'team';
   }
   if(page==='edit'){
     if(!writable||key&&!agent(key))return go('team');
@@ -635,8 +928,12 @@ function fileForm(pId,agentId='',id='',wiki=false){
 }
 function taskForm(pId,id=''){
   const t=by(data.tasks,id);
+  if(t&&missionById(t.missionId)?.status==='running'){
+    return form('编辑执行中的子任务','task',input('title','任务标题',t.title,120,true)+'<p class="hint">可直接改名。请先停止团队任务再修改执行要求或进度。</p>',id);
+  }
   const projects=Object.fromEntries([['','个人待办'],...data.projects.map(p=>[p.id,p.name])]);
-  form(t?'编辑任务':'新建任务','task',input('title','任务标题',t?.title,240,true)+
+  form(t?'编辑任务':'新建任务','task',input('title','任务标题',t?.title,t?.missionId?120:240,true)+
+    area('instruction','任务说明',t?.instruction||'',1000,!!t?.missionId,3)+
     select('projectId','所属项目',pId,projects)+select('agentId','负责人',t?.agentId||'',agentOptions(pId,t?.agentId))+
     select('status','进度',t?.status||'todo',stages),id,{},!!t);
 }
@@ -664,6 +961,8 @@ function mention(id){
 }
 async function submit(f){
   if(f.dataset.stale==='true')throw Error('请退出编辑并重新打开最新记录。');
+  if(f.id==='keyForm')return setKey(f);
+  if(f.id==='missionForm')return startMission(f);
   const fd=new FormData(f);
   if(f.matches('#collabForm'))return commitPair(f);
   if(f.id==='agentForm'){
@@ -696,6 +995,7 @@ async function submit(f){
   if(action==='project')go(projectHref(project(result)).slice(2));
   else if(action==='room')go('chat/'+result);
   else if(action==='memory')details(agent(b.agentId),'memory');
+  else if(action==='missionEdit'){render();missionDetail(missionById(result));}
   else{render();notice('已保存');}
 }
 function showContext(){
@@ -710,6 +1010,42 @@ function showContext(){
 async function act(b){
   const {act:action,id}=b.dataset;
   switch(action){
+    case 'teamEdit':teamSettings();break;
+    case 'missions':go('missions');break;
+    case 'missionNew':draftMission=null;missionForm();break;
+    case 'missionDetail':missionDetail(missionById(id));break;
+    case 'missionEdit':missionEdit(missionById(id));break;
+    case 'repeatMission':missionForm(missionById(id));break;
+    case 'watchMission':watchMission(missionById(id));break;
+    case 'missionReplay':replayMission(missionById(id));break;
+    case 'downloadMission':downloadMission(missionById(id));break;
+    case 'tabMission':panel='mission';$('.context').innerHTML=side();if(matchMedia('(max-width:990px)').matches)document.body.classList.add('props');break;
+    case 'deepseek':{
+      const f=$('#missionForm',dialog);
+      draftMission=f?readMission(f):null;
+      if(draftMission)delete draftMission.provider;
+      deepseekSettings();break;
+    }
+    case 'forgetKey':await setKey(null);break;
+    case 'sampleMission':$('#missionForm textarea').value=sampleGoal;break;
+    case 'missionStop':{
+      await save({action:'missionStop',id});
+      dialog.close();render();notice('已停止，保留已完成的成果。已发出的模型请求仍可能计费。');break;
+    }
+    case 'confirmResume':
+    case 'missionResume':{
+      const m=missionById(id);
+      const real=m.provider==='deepseek';
+      const maxCalls=m.steps.length?m.steps.filter(t=>!t.result).length+1:4;
+      if(real&&!keySource){deepseekSettings();break;}
+      if(real&&action==='missionResume'){
+        modal('继续团队任务','<h3>'+esc(m.title)+'</h3><p class="copy">从未完成的步骤继续。本轮将把任务目标、成员角色与已有成果发给 DeepSeek，最多发起 <b>'+maxCalls+' 次</b>可能计费的请求。</p>'+
+          '<p class="hint">此前已发起 '+m.calls+' 次请求。如遇中断，请先核对用量。</p>'+
+          '<div class="dialogFoot">'+btn('missionDetail','返回','','outline',id)+btn('confirmResume','确认继续','play','primary',id)+'</div>');
+        break;
+      }
+      await save({action:'missionResume',id,allowExternal:real,maxCalls});watchMission(missionById(id));break;
+    }
     case 'fold':document.body.classList.toggle('folded');break;
     case 'dismiss':closePanels();break;
     case 'menu':document.body.classList.remove('folded');document.body.classList.add('menuOpen');break;
@@ -862,7 +1198,7 @@ document.addEventListener('change',async e=>{
       if(raw.length>50000||raw.includes('\x00'))throw Error('请检查文本编码和长度。');
       const fields=t.form.elements;fields.name.value=f.name;fields.text.value=raw;
     }
-    if(t.matches('select[name=projectId]'))t.form.elements.agentId.innerHTML=pick('',agentOptions(t.value));
+    if(t.matches('select[name=projectId]')&&t.form.elements.agentId)t.form.elements.agentId.innerHTML=pick('',agentOptions(t.value));
   }catch(err){showError(err);}
 });
 window.addEventListener('hashchange',routeChanged);

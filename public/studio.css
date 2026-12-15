@@ -250,3 +250,60 @@ details[open] summary svg:first-child{transform:rotate(90deg)}.fileRow{padding:6
   .sceneOps button{padding-inline:7px}
   .whoNow .portrait{width:29px;height:29px}
 }
+
+/* 主智能体指令、执行进度和交付记录 */
+.teamHead .line{gap:3px}.teamHead .icon{color:#807c92}
+.teamHead>button,.missionBar button,.missionBar small,.missionBar .metric{flex:none;white-space:nowrap}
+.runDot{width:8px;height:8px;background:#36b08a;box-shadow:0 0 0 3px #d8f6eb;margin-left:auto;border-radius:50%}
+.missionBar{display:flex;gap:10px;align-items:center;padding:9px 12px;background:#f6f5fd;border:1px solid #e1def4;border-radius:13px;margin:0 0 12px;font-size:13px;color:#453c78}
+.missionBar.running{box-shadow:inset 3px 0 #7762c2}
+.missionBar.done{background:#f1faf6;border-color:#d4ecdf;color:#236751}
+.missionBar.failed,.missionBar.interrupted{background:#fff7ef;color:#8c4e27;border-color:#efdac4}
+.missionBar .line{gap:7px}.missionBar small{font-size:11px}
+.missionBar button,.missionDetail button,.missionItem button,#missionForm .outline{font-size:13px;padding:6px 10px}
+.missionBar .metric{font-variant-numeric:tabular-nums;font-size:12px}
+.missionSide{margin-top:13px;overflow-wrap:anywhere}.missionSide h2{margin:8px 0 2px}
+.missionSteps{margin:12px 0;display:grid;gap:9px}
+.step{padding:12px;border-radius:12px;border:1px solid #e5e4ef;background:#fff;overflow-wrap:anywhere}
+.step.executing{box-shadow:inset 3px 0 #7554c1;border-color:#c1b7ea;background:#faf9ff}
+.step.delivered small{color:#228564}
+.step .hint,.stepNote{margin-top:7px}.stepNote{font-size:13px;color:#534680;line-height:1.65}
+.missionItem .brief{margin:9px 0 15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.missionDetail>.copy{margin:14px 0 18px;line-height:1.76}
+dialog:has(.missionDetail){max-width:min(780px,calc(100vw - 28px))}
+.missionItem h3,.missionDetail,.missionDetail .step{min-width:0;overflow-wrap:anywhere}
+.missionDetail .report{margin:12px 0 20px;padding:20px;border-radius:13px;background:#f8f8fc;border:1px solid #eaeaf4;line-height:1.8;overflow-wrap:anywhere}
+.missionSteps{grid-template-columns:minmax(0,1fr)}
+.report h3,.report h4,.report h5{line-height:1.55;margin:1.4em 0 .6em;color:#393063}
+.report h3{font-size:19px}.report h4{font-size:16px;border-left:3px solid #9585df;padding-left:9px}.report h5{font-size:14px}
+.report p,.report ol,.report ul,.report pre,.reportTable{margin:10px 0}
+.report>:first-child{margin-top:0}.report>:last-child{margin-bottom:0}
+.report ul,.report ol{padding-left:1.5em}.report li+li{margin-top:4px}.report li::marker{color:var(--purple)}
+.report .reportChecks{list-style:none;padding:0}
+.report pre,.reportTable{max-width:100%;overflow:auto;border:1px solid #e1e0ef;background:white;border-radius:9px}
+.report pre{padding:12px;line-height:1.5}.report code{font-size:13px}
+.reportTable table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.65}
+.reportTable th,.reportTable td{text-align:left;vertical-align:top;padding:9px 12px;min-width:7.5em}
+.reportTable th{background:#efedf9;color:#413b6a}
+.reportTable td{border-top:1px solid #ecebf4}
+.reportTable .alignRight{text-align:right}.reportTable .alignCenter{text-align:center}
+.missionOptions{border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.missionOptions summary{color:#574c89;font-weight:550}.missionOptions .hint{margin:10px 0}.missionOptions .chips{margin-bottom:14px}
+#missionForm .field{flex:1}
+#missionForm .check input{width:16px;height:16px;accent-color:#5949a2;flex:none}
+#missionForm .consent{align-items:flex-start;font-size:13px;gap:7px;line-height:1.6}
+#missionForm .consent input{margin-top:3px}
+#missionForm .dialogFoot{position:sticky;bottom:-18px;background:white;padding-bottom:6px}
+#missionForm #leadIntro .portrait{width:38px;height:38px}
+@media(max-width:580px){
+  .teamHead,.missionBar,.missionBar .line{gap:5px}
+  .teamHead>button,.missionBar button{padding:7px 9px;font-size:12px}
+  .teamHead .icon{padding:4px}
+  .teamHead>.primary svg{display:none}
+  .missionBar{padding:7px;font-size:12px}.missionBar small{font-size:10px}
+  .missionBar .smallPic{width:30px;height:30px}.missionBar .metric{display:none}
+  #missionForm .two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  #missionForm .field select{min-width:0}
+  .missionDetail .report{padding:12px}
+}
+@media(max-width:365px){.missionBar small{display:none}}

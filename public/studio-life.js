@@ -116,6 +116,8 @@
       if(byId(id)&&text)speech={id,text,style,roomId,until:tick+ttl};
     }
     function start(event) {
+      if(event.delivery)return celebrate(event.toId,event.delivery);
+      if(event.single){say(event.toId,event.second,42,'note',event.roomId);return true;}
       const one=byId(event.fromId),two=byId(event.toId);
       if(!one||!two||one===two)return false;
       if(event.ambient&&(!eligible(one)||!eligible(two)))return false;
@@ -129,11 +131,16 @@
       return true;
     }
     function play(event) {
-      if(!event||!byId(event.fromId)||!byId(event.toId)||event.fromId===event.toId)return false;
+      if(!event||!byId(event.toId)||(!event.single&&(!byId(event.fromId)||event.fromId===event.toId)))return false;
       if(meeting?.event.ambient)finish();
-      if(!meeting)return start(event);
+      if(!meeting&&!events.length&&speech?.style!=='note')return start(event);
       if(events.length>=5)events.shift();
       events.push(event);return true;
+    }
+    function deliver(toId,title){
+      if(meeting?.event.ambient)finish();
+      if(meeting||events.length||speech?.style==='note')events.push({toId,delivery:title});
+      else celebrate(toId,title);
     }
     function finish(){
       const {one,two}=meeting;
@@ -147,7 +154,7 @@
       const hand=event.kind==='handoff';
       const n=++m.phase;
       one.left=!left;two.left=left;
-      const beat=event.ambient?38:63;
+      const beat=event.ambient?38:event.missionId?34:63;
       const variant=event.ambient?'ambient':event.kind;
       if(n===0){
         one.pose=hand?'give':'wave';two.pose=hand?'receive':'idle';
@@ -169,7 +176,7 @@
         }
         return;
       }
-      const p=a.path[0], dist=near(a,p), speed=busy(a)?4.4:2.7;
+      const p=a.path[0], dist=near(a,p), speed=busy(a)?(meeting.event.missionId?7.4:4.4):2.7;
       if(Math.abs(p.x-a.x)>.1)a.left=p.x<a.x;
       a.step+=Math.min(dist,speed)/2.2;
       if(dist<=speed){
@@ -198,7 +205,7 @@
       if(effect&&tick-effect.at>18)effect=null;
       for(const a of members)advance(a);
       if(meeting)interact();
-      else if(events.length)start(events.shift());
+      else if(events.length&&speech?.style!=='note')start(events.shift());
       else if(ambient&&!gym&&!speech&&tick>=nextStroll)stroll();
     }
     function reset() {
@@ -208,7 +215,7 @@
       for(const a of members)home(a.id);
       nextStroll=tick+200;
     }
-    return {members,byId,step,move,home,play,celebrate,say,reset,target,route,
+    return {members,byId,step,move,home,play,celebrate,deliver,say,reset,target,route,
       setAmbient(value){ambient=value;if(!value&&speech?.style==='ambient')speech=null;
         if(!value&&meeting?.event.ambient)finish();
         if(!value)for(const a of members)if(a.kind==='roam')home(a.id);},

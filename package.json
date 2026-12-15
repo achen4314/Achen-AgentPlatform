@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "test": "node scripts/verify-marvis.js && node scripts/test-data-integrity.js && node scripts/test-studio.js && node scripts/test-studio-life.js && node scripts/test-program.js && node scripts/test-model-separation.js && node scripts/test-access.js",
+    "test": "node scripts/verify-marvis.js && node scripts/test-data-integrity.js && node scripts/test-studio.js && node scripts/test-studio-life.js && node scripts/test-deepseek.js && node scripts/test-mission-brain.js && node scripts/test-studio-report.js && node scripts/test-missions.js && node scripts/test-program.js && node scripts/test-model-separation.js && node scripts/test-access.js",
     "verify": "node scripts/verify-marvis.js",
     "test:data": "node scripts/test-data-integrity.js",
     "report": "node scripts/task-report.js",
@@ -17,6 +17,7 @@
     "test:studio": "node scripts/test-studio.js",
     "test:program": "node scripts/test-program.js",
     "test:models": "node scripts/test-model-separation.js",
-    "test:access": "node scripts/test-access.js"
+    "test:access": "node scripts/test-access.js",
+    "test:missions": "node scripts/test-deepseek.js && node scripts/test-mission-brain.js && node scripts/test-studio-report.js && node scripts/test-missions.js"
   }
 }

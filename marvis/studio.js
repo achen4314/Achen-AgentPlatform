@@ -13,6 +13,7 @@ const busy = new Set();
 class StudioError extends Error {
   constructor(status, message, code) {
     super(message);
+    this.name = 'StudioError';
     this.status = status;
     this.code = code;
   }
@@ -200,7 +201,7 @@ function edit(studio, b, models) {
     case 'archiveMessages': {
       const room = item(studio.rooms, b.id, '会话');
       check(room.main && !room.frozen, '仅项目总任务群可以存档消息');
-      check(room.messages.length >= 498, '总任务群达到 498 条消息后可存档');
+      check(room.messages.length >= 490, '总任务群达到 490 条消息后可存档');
       const siblings = studio.rooms.filter(r => r.projectId === room.projectId);
       let n = siblings.filter(r => r.frozen).length + 1;
       while (siblings.some(r => r.name === '总任务群 · 存档 ' + n)) n++;
@@ -242,6 +243,7 @@ function edit(studio, b, models) {
         values.text = field(b.text, '文件内容', 50000, false, true);
       } else {
         values.title = field(b.title ?? old?.title, '任务标题', 240, true);
+        if (b.instruction !== undefined) values.instruction = field(b.instruction,'任务说明',1000,!!old?.missionId,true);
         values.status = choice(b.status ?? old?.status ?? 'todo', ['todo', 'doing', 'done'], '任务状态');
       }
       return change(studio, group, b, values);
@@ -485,17 +487,22 @@ function commit(store, user, record, action, key, usage, meta) {
   }
 }
 
-async function handle({ store, user, method, body, send, gateway = require('./models') }) {
+const missions = require('./missions')({ check, field, item, choice, onDuty, commit, MAX_BYTES, MAX });
+async function handle({ store, user, method, body, send, gateway = require('./models'),
+  deepseek = require('./deepseek'), notify, missionDelay }) {
   const db = store.db;
   const ws = user && db.workspaces.find(w => w.id === user.workspaceId);
   if (!ws || !['member', 'owner', 'developer', 'viewer'].includes(user.role)) return send(403, { error: '无权访问工作台' });
   const lock = JSON.stringify([ws.id, user.id]);
   let locked = false;
   try {
-    const record = (db.studios || []).find(r => r.userId === user.id && r.workspaceId === ws.id) ||
+    const stored = (db.studios || []).find(r => r.userId === user.id && r.workspaceId === ws.id) ||
       { userId: user.id, workspaceId: ws.id, studio: initial(db, user), requests: [] };
+    const record = {...stored,studio:missions.view(stored.studio,store,lock)};
     const models = catalog(db, user, gateway);
+    if(user.role==='owner')models.push({...deepseek.model,available:deepseek.available(user)});
     const view = (studio, key, eventId) => ({
+      deepseek:{source:deepseek.source(user)},
       studio, models, user: { name: user.name, role: user.role }, id: key || '', ...(eventId ? { eventId } : {})
     });
     if (method === 'GET') return send(200, view(record.studio));
@@ -506,7 +513,8 @@ async function handle({ store, user, method, body, send, gateway = require('./mo
     const requestId = body.requestId;
     const chat = body.action === 'send';
     const collaboration = body.action === 'handoff' || body.action === 'exchange';
-    const versioned = collaboration || body.action === 'archiveMessages';
+    const mission = missions.commands.has(body.action);
+    const versioned = mission || collaboration || body.action === 'archiveMessages';
     if (versioned) check(Number.isSafeInteger(body.version) && body.version >= 0, '请提交工作台版本');
     if (chat || versioned || requestId !== undefined) check(typeof requestId === 'string' && /^[a-zA-Z0-9_-]{8,96}$/.test(requestId), '请求编号无效');
     // 首次尝试与确认重发使用同一编号。去重早于版本检查，重试即使携带旧版本也能返回最新状态。
@@ -524,10 +532,14 @@ async function handle({ store, user, method, body, send, gateway = require('./mo
     locked = true;
     const at = nowISO();
     const studio = structuredClone(record.studio);
-    let key, usage, meta;
+    let key, usage, meta, after;
+    missions.guard(studio,body);
     const ctx = chat && compose(studio, body, models);
     const external = chat && ctx.model.provider !== 'mock';
-    if (collaboration) ({ key, meta } = collaborate(studio, body, user, at));
+    // 普通外部对话持有工作台写锁。后台任务每轮只在提交时写入，避免两者互相覆盖快照。
+    check(!external||!missions.running(studio),'团队任务执行期间请稍后再发起外部对话。',409);
+    if (mission) ({key,after}=missions.edit(studio,body,{store,user,lock,deepseek,notify,missionDelay}));
+    else if (collaboration) ({ key, meta } = collaborate(studio, body, user, at));
     else if (!chat) key = edit(studio, body, models);
     else {
       key = ctx.room.id;
@@ -543,7 +555,8 @@ async function handle({ store, user, method, body, send, gateway = require('./mo
         const pending = { requestId, digest, id: key, pending: true, external: true, at };
         commit(store, user, { ...record, requests: record.requests.concat(pending) }, 'sending', key);
         try {
-          usage = await gateway.invoke({ model: item(db.models, ctx.model.id, '模型'), agent: ctx.agent, messages });
+          usage = ctx.model.provider==='deepseek' ? await deepseek.invoke({user,messages}) :
+            await gateway.invoke({ model: item(db.models, ctx.model.id, '模型'), agent: ctx.agent, messages });
         } catch {
           throw new StudioError(502, '外部模型未返回有效结果，未自动重试。请先核对供应商用量。', 'MODEL_FAILED');
         }
@@ -551,14 +564,18 @@ async function handle({ store, user, method, body, send, gateway = require('./mo
         appendMessages(ctx, usage.text.length > 12000 ? usage.text.slice(0, 12000) + '\n（已截断）' : usage.text);
       }
     }
+    if(body.action==='task') missions.syncTask(studio,item(studio.tasks,key,'任务'));
     studio.version++;
     check(Buffer.byteLength(JSON.stringify(studio)) <= MAX_BYTES, '工作台存储超过 6 MiB，请先整理资料', 413);
     // 永久保留外部调用回执。普通写操作只保留最近 512 条，避免日常编辑无限放大数据库。
     // 重试时最新一条消息可能已经属于其他事件，回执应定位到原操作。
-    const requests = requestId ? record.requests.concat({ requestId, digest, id: key, external, at,
+    const paidMission = ['missionStart','missionResume'].includes(body.action) &&
+      studio.missions.some(m=>m.id===key&&m.provider==='deepseek');
+    const requests = requestId ? record.requests.concat({ requestId, digest, id: key, external:external||paidMission, at,
       ...(meta?.eventId ? { eventId: meta.eventId } : {}) })
       .filter((r, i, all) => r.external || i >= all.length - 512) : record.requests;
     commit(store, user, { ...record, studio, requests }, body.action, key, usage, meta);
+    after?.();
     return send(200, view(studio, key, meta?.eventId));
   } catch (e) {
     if (e instanceof StudioError) return send(e.status, { error: e.message, code: e.code });

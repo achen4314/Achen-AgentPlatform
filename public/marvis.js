@@ -268,13 +268,13 @@
       kpi('运行总数', fmt(st.runs), (st.failed || 0) + ' 次失败 · ' + (st.completed || 0) + ' 次成功') +
       kpi('成功率', st.successRate == null ? '—' : st.successRate + '%', '已完成 / 总运行') +
       kpi('Token 用量', fmt(st.tokens), '工作区配额 ' + fmt(S.ws.quotaTokens)) +
-      kpi('累计成本', money(st.cost), '平均延迟 ' + (st.avgLatency || 0) + 'ms', 'lime') +
+      kpi('已知成本', money(st.cost), '不含 DeepSeek 直连 · 平均延迟 ' + (st.avgLatency || 0) + 'ms', 'lime') +
       '</div>' +
 
       '<div class="grid g2" style="margin-top:12px">' +
       '  <div class="card"><div class="card-h">近 7 天运行<span class="sp"></span><span class="sub"></span></div>' +
       '    <div class="card-b"><div class="chart">' + bars + '</div>' +
-      '      <div class="row" style="margin-top:10px"><span class="tiny muted">总 Token ' + fmt(st.tokens) + '</span><span class="sp"></span><span class="tiny muted">累计成本 ' + money(st.cost) + '</span></div>' +
+      '      <div class="row" style="margin-top:10px"><span class="tiny muted">总 Token ' + fmt(st.tokens) + '</span><span class="sp"></span><span class="tiny muted">已知成本（不含 DeepSeek 直连）' + money(st.cost) + '</span></div>' +
       '    </div></div>' +
       '  <div class="card"><div class="card-h">模型健康<span class="sp"></span><span class="sub"></span></div>' +
       '    <div class="card-b" style="padding:8px 14px"><div class="list">' + modelRows + '</div>' +
