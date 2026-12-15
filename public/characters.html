@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<script>try{var q=(location.search.match(/theme=(dark|light)/)||[])[1];document.documentElement.dataset.theme=q||localStorage.getItem("paw.theme")||"light"}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Achen Office · 人物智能体</title>
+<style>
+:root{
+  --bg:#F0F3E8;--panel:#fff;--line:#DFE5CD;--line2:#C5CFA8;
+  --ink:#1E241B;--ink2:#48513F;--ink3:#79826B;--ink4:#A6AF95;
+  --accent:#8FAE2B;--accent-d:#6E8A1B;--violet:#7c6cf5;
+  --r-sm:8px;--r-md:12px;--r-lg:16px;
+  --sh1:0 1px 2px rgba(18,26,34,.05);--sh2:0 6px 18px -6px rgba(18,26,34,.14);
+  --sh3:0 28px 60px -20px rgba(18,26,34,.3);
+  --ease:cubic-bezier(.16,1,.3,1);--spring:cubic-bezier(.34,1.45,.64,1);
+}
+*{box-sizing:border-box}
+body{
+  margin:0;min-height:100vh;color:var(--ink);
+  background:radial-gradient(900px 460px at 8% -10%,#fff7ef,transparent 60%),var(--bg);
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,p{margin:0}
+button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
+input,select,textarea{font:inherit;color:inherit}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#ccd5de;border-radius:99px;border:2.5px solid transparent;background-clip:content-box}
+
+.top{display:flex;align-items:center;gap:12px;padding:12px 22px;background:rgba(255,255,255,.8);border-bottom:1px solid var(--line);backdrop-filter:blur(14px);position:sticky;top:0;z-index:30}
+.logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(150deg,#2a2118,#413126);display:grid;place-items:center;box-shadow:var(--sh1)}
+.brand b{display:block;font-size:14.5px;letter-spacing:-.02em;line-height:1.2}
+.brand span{display:block;font-size:12px;color:var(--ink3)}
+.sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--r-sm);background:var(--panel);border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--ink2);box-shadow:var(--sh1);transition:all .18s var(--ease);white-space:nowrap;text-decoration:none}
+.btn:hover{border-color:var(--line2);box-shadow:var(--sh2)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.primary:hover{background:#242c36}
+.btn.warm{background:var(--accent);border-color:var(--accent);color:#26300F}
+.btn.danger{color:#c4373c;border-color:#f2d4d6;background:#fdf3f3}
+.btn.sm{height:27px;padding:0 9px;font-size:12px}
+
+.layout{display:grid;grid-template-columns:262px minmax(0,1fr);gap:14px;max-width:1240px;margin:0 auto;padding:16px 22px 60px}
+@media (max-width:900px){.layout{grid-template-columns:1fr;padding:12px}}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh1);overflow:hidden}
+.card-head{display:flex;align-items:center;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line)}
+.card-head .t{font-size:13px;font-weight:700}
+.card-head .s{font-size:11.5px;color:var(--ink3)}
+.card-head .sp{flex:1}
+
+/* 列表 */
+.chars{display:grid;gap:7px;padding:9px;max-height:calc(100vh - 210px);overflow-y:auto}
+@media (max-width:900px){.chars{max-height:300px}}
+.ch{display:grid;grid-template-columns:52px 1fr auto;gap:9px;align-items:center;padding:7px;border-radius:12px;border:1px solid transparent;text-align:left;transition:all .16s var(--ease)}
+.ch:hover{background:#f8fafb;border-color:var(--line)}
+.ch.on{background:#F6F9E9;border-color:#CBD8A0;box-shadow:0 0 0 3px rgba(143,174,43,.1)}
+.ch-art{width:52px;height:52px;border-radius:10px;background:#eef1f4;display:grid;place-items:center;overflow:hidden;border:1px solid var(--line)}
+.ch-art svg,.ch-art img{width:44px;height:44px;image-rendering:pixelated;display:block;object-fit:contain}
+.ch b{display:block;font-size:13px;font-weight:700;line-height:1.25}
+.ch i{display:block;font-style:normal;font-size:11.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch .map{font-size:10.5px;font-weight:700;color:var(--ink4);background:#f1f4f7;border-radius:99px;padding:1px 7px}
+
+/* 编辑器 */
+.ed{display:grid;gap:14px;padding:14px 16px 18px}
+.sec-t{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink4);margin-bottom:8px}
+.sec-t::after{content:"";flex:1;height:1px;background:var(--line)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:620px){.grid2{grid-template-columns:1fr}}
+.f{display:grid;gap:5px}
+.f label{font-size:12px;font-weight:700;color:var(--ink3)}
+.input,.select,textarea.input{width:100%;min-height:32px;padding:6px 9px;border-radius:7px;border:1px solid var(--line);background:#fff;font-size:13px;outline:none;transition:border-color .18s,box-shadow .18s;resize:vertical}
+.input:focus,.select:focus,textarea.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(143,174,43,.14)}
+
+/* 形象工作台 */
+.art-work{display:grid;grid-template-columns:190px 1fr;gap:14px;align-items:start}
+@media (max-width:620px){.art-work{grid-template-columns:1fr}}
+.frame{
+  position:relative;width:100%;aspect-ratio:1;border-radius:14px;overflow:hidden;
+  background:
+    linear-gradient(45deg,#e8ecef 25%,transparent 25%) 0 0/16px 16px,
+    linear-gradient(-45deg,#e8ecef 25%,transparent 25%) 0 8px/16px 16px,
+    linear-gradient(45deg,transparent 75%,#e8ecef 75%) 8px -8px/16px 16px,
+    linear-gradient(-45deg,transparent 75%,#e8ecef 75%) -8px 0/16px 16px,
+    #f6f8f9;
+  border:1px solid var(--line);display:grid;place-items:center;
+}
+.frame .inner{width:100%;height:100%;display:grid;place-items:center;overflow:hidden;position:relative}
+.frame img{max-width:none;display:block;image-rendering:pixelated;transform-origin:center}
+.frame svg{image-rendering:pixelated}
+.frame .tagline{position:absolute;left:6px;bottom:5px;font-size:10px;font-weight:700;color:var(--ink3);background:rgba(255,255,255,.85);border-radius:99px;padding:1px 6px}
+
+.sliders{display:grid;gap:9px}
+.slider-row{display:grid;grid-template-columns:52px 1fr 42px;align-items:center;gap:8px;font-size:12px;color:var(--ink3)}
+.slider-row input[type=range]{width:100%;accent-color:var(--accent)}
+.slider-row b{text-align:right;font-size:12px;color:var(--ink2);font-variant-numeric:tabular-nums}
+
+.swatches{display:flex;gap:6px;flex-wrap:wrap}
+.sw{width:30px;height:30px;border-radius:9px;border:2px solid transparent;position:relative;transition:transform .16s var(--ease)}
+.sw:hover{transform:translateY(-1px)}
+.sw.on{border-color:var(--accent);box-shadow:0 0 0 3px rgba(143,174,43,.16)}
+.variants{display:flex;gap:6px;flex-wrap:wrap}
+.vr{padding:5px 10px;border-radius:8px;border:1.5px solid var(--line);background:#fff;font-size:12px;font-weight:650;color:var(--ink2);transition:all .16s}
+.vr.on{border-color:var(--accent);background:#F6F9E9;color:var(--accent-d)}
+.upload{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.upload label.btn{cursor:pointer}
+.file{display:none}
+
+.switch{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
+.tg{width:38px;height:22px;border-radius:99px;background:#dfe5ea;position:relative;transition:background .2s}
+.tg::after{content:"";position:absolute;left:2px;top:2px;width:18px;height:18px;border-radius:99px;background:#fff;box-shadow:var(--sh1);transition:transform .22s var(--spring)}
+.tg.on{background:var(--ok,#10b981)}
+.tg.on::after{transform:translateX(16px)}
+
+.insp-note{font-size:11.5px;color:var(--ink4);line-height:1.55}
+.foot{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line);background:#fbfcfd;position:sticky;bottom:0}
+.empty{padding:40px 16px;text-align:center;color:var(--ink3);font-size:13px}
+
+.toasts{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:grid;gap:6px;z-index:200}
+.toast{padding:8px 14px;border-radius:99px;background:rgba(21,26,32,.94);color:#fff;font-size:13px;font-weight:600;box-shadow:var(--sh3);animation:pop .3s var(--spring) both}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+
+/* 暗色主题（跟随主应用的 paw.theme） */
+[data-theme="dark"]{
+  --bg:#12150F;--panel:#191D17;--line:#2A3126;--line2:#3B4635;
+  --ink:#E9EEE1;--ink2:#B4BDA8;--ink3:#808B74;--ink4:#5F6A55;
+  --ok:#34d399;--bad:#f87171;
+  --sh1:0 1px 2px rgba(0,0,0,.5),0 1px 1px rgba(0,0,0,.3);
+  --sh2:0 6px 18px -6px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.4);
+  --sh3:0 28px 60px -20px rgba(0,0,0,.75),0 2px 8px rgba(0,0,0,.5);
+}
+[data-theme="dark"] body{background:var(--bg);color:var(--ink)}
+[data-theme="dark"] .top{background:rgba(23,28,35,.9);border-color:var(--line)}
+[data-theme="dark"] .input,[data-theme="dark"] .select,[data-theme="dark"] textarea,
+[data-theme="dark"] .sp-item{background:#20251C;border-color:#2F372A;color:#e6ecf2}
+[data-theme="dark"] .sp-item.on{background:#2a2117;border-color:var(--accent)}
+[data-theme="dark"] .btn:hover{background:#1f262e}
+[data-theme="dark"] table th{background:#20251C}
+[data-theme="dark"] tr:hover td{background:#20251C}
+[data-theme="dark"] .modal-foot{background:#151911}
+
+.theme-btn{margin-left:6px}
+
+.logo{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;
+  background:#fff;border:1px solid var(--line);overflow:hidden}
+.logo .mk{display:grid;place-items:center;line-height:0}
+.logo .mk-dark{display:none}
+[data-theme="dark"] .logo{background:#384843;border-color:#46584E}
+[data-theme="dark"] .logo .mk-light{display:none}
+[data-theme="dark"] .logo .mk-dark{display:grid}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="logo" data-logo="20" aria-label="Achen Office"></span>
+  <div class="brand"><b>人物智能体</b><span>一个人物 ↔ 一个 Agent · 像素形象与设定</span></div>
+  <div class="sp"></div>
+  <a class="btn" href="/admin.html">Agent 管理</a>
+  <a class="btn" href="/">工位场景</a>
+  <button class="btn warm" id="btnNew">＋ 新建人物</button>
+</header>
+
+<div class="layout">
+  <section class="card">
+    <div class="card-head"><span class="t">人物列表</span><span class="s" id="cnt"></span></div>
+    <div class="chars" id="list"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <span class="t" id="edTitle">人物配置</span>
+      <span class="s" id="edSub"></span>
+    </div>
+    <div id="edBody"></div>
+  </section>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="/brand.js"></script>
+<script src="/pixel.js"></script>
+<script>
+/* ============================================================
+   像素角色生成（马里奥式 16×16）
+   ============================================================ */
+/* ---------------- 像素角色（16×16，马里奥式） ---------------- */
+const PALETTES = {
+  red:    {a:'#d1362b', b:'#9d2419', c:'#f3c69a', d:'#d9a476', e:'#5a3520', f:'#23201d', g:'#2f6fd0', h:'#1f4f9e', i:'#5a3520', j:'#f2c14e'},
+  green:  {a:'#2f8f5b', b:'#1e6b41', c:'#f3c69a', d:'#d9a476', e:'#4a3020', f:'#23201d', g:'#c94b3c', h:'#9d3226', i:'#4a3020', j:'#f7d774'},
+  blue:   {a:'#2f5fbf', b:'#1e4494', c:'#f7d3ac', d:'#ddb489', e:'#2e2620', f:'#23201d', g:'#f0f2f5', h:'#c8ced6', i:'#2e2620', j:'#f2c14e'},
+  purple: {a:'#7a4fbf', b:'#5b3694', c:'#f7d3ac', d:'#ddb489', e:'#3a2a3f', f:'#23201d', g:'#3f2f6b', h:'#2b1f4d', i:'#3a2a3f', j:'#f2c14e'}
+};
+
+function buildSprite(variant) {
+  const g = Array.from({ length: 16 }, () => Array(16).fill('.'));
+  const S = (x, y, c) => { if (y >= 0 && y < 16 && x >= 0 && x < 16) g[y][x] = c; };
+  const R = (x, y, w, h, c) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) S(i, j, c); };
+
+  if (variant === 'C') {
+    R(7, 0, 2, 2, 'b'); R(6, 1, 4, 1, 'j');
+    R(3, 3, 10, 6, 'a'); R(4, 4, 8, 4, 'c');
+    R(4, 5, 8, 2, 'f'); R(5, 6, 2, 1, 'j'); R(9, 6, 2, 1, 'j');
+    R(3, 9, 10, 4, 'g'); R(6, 10, 4, 2, 'j');
+    R(2, 9, 1, 4, 'h'); R(13, 9, 1, 4, 'h');
+    R(4, 13, 3, 2, 'h'); R(9, 13, 3, 2, 'h');
+    R(3, 15, 4, 1, 'i'); R(9, 15, 4, 1, 'i');
+    return g.map(r => r.join(''));
+  }
+
+  R(4, 0, 8, 1, 'a'); R(3, 1, 10, 3, 'a'); R(2, 3, 12, 1, 'a'); R(3, 4, 10, 2, 'b');
+  R(4, 5, 8, 5, 'c'); R(4, 5, 1, 5, 'd'); R(11, 5, 1, 5, 'd');
+  R(5, 6, 1, 2, 'f'); R(10, 6, 1, 2, 'f');
+  if (variant === 'B') {
+    R(5, 7, 2, 1, 'd'); R(9, 7, 2, 1, 'd');
+    R(7, 8, 2, 1, 'e');
+    R(2, 5, 2, 6, 'e'); R(12, 5, 2, 6, 'e');
+  } else {
+    R(5, 8, 6, 1, 'e'); R(4, 9, 2, 1, 'e'); R(10, 9, 2, 1, 'e');
+  }
+  R(4, 10, 8, 3, 'g'); R(3, 10, 1, 4, 'c'); R(12, 10, 1, 4, 'c');
+  R(6, 10, 1, 1, 'j'); R(9, 10, 1, 1, 'j'); R(5, 12, 6, 1, 'h');
+  R(4, 13, 3, 2, 'h'); R(9, 13, 3, 2, 'h');
+  R(3, 15, 4, 1, 'i'); R(9, 15, 4, 1, 'i');
+  return g.map(r => r.join(''));
+}
+
+function spriteSVG(sprite, size, transform) {
+  const p = PALETTES[(sprite && sprite.palette) || 'red'] || PALETTES.red;
+  const map = buildSprite((sprite && sprite.variant) || 'A');
+  const px = 100 / 16;
+  let rects = '';
+  map.forEach((row, y) => {
+    for (let x = 0; x < 16; x++) {
+      const col = p[row[x]];
+      if (!col) continue;
+      rects += `<rect x="${(x * px).toFixed(2)}" y="${(y * px).toFixed(2)}" width="${px.toFixed(2)}" height="${px.toFixed(2)}" fill="${col}"/>`;
+    }
+  });
+  const t = transform || {};
+  return `<svg class="px" viewBox="0 0 100 100" width="${size}" height="${size}" shape-rendering="crispEdges" style="transform:translate(${t.x || 0}%,${t.y || 0}%) scale(${t.scale || 1})">${rects}</svg>`;
+}
+
+/* ============================================================
+   数据
+   ============================================================ */
+const S = { chars: [], agents: [], sel: null, draft: null };
+const $ = s => document.querySelector(s);
+
+async function api(path, method, body){
+  const res = await fetch(path, {
+    method: method || 'GET',
+    headers: body ? {'Content-Type':'application/json'} : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  return res.json();
+}
+
+function toast(t){
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = t;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), 2200);
+}
+
+async function load(){
+  const st = await api('/api/state');
+  S.chars = st.characters || [];
+  S.agents = st.agents || [];
+  if(!S.sel && S.chars.length) S.sel = S.chars[0].id;
+  renderList();
+  renderEditor();
+}
+
+function agentName(id){
+  const a = S.agents.find(x => x.id === id);
+  return a ? a.name : '未绑定';
+}
+
+/* ============================================================
+   列表
+   ============================================================ */
+function renderList(){
+  $('#cnt').textContent = `${S.chars.length} 个`;
+  $('#list').innerHTML = S.chars.map(c => {
+    const art = c.avatar
+      ? `<img src="${c.avatar}" alt="${c.name}">`
+      : spriteSVG(c.sprite, 44, c.transform);
+    return `<button class="ch ${S.sel === c.id ? 'on' : ''}" data-id="${c.id}">
+      <span class="ch-art">${art}</span>
+      <span>
+        <b>${c.name}</b>
+        <i>${c.source} · ${c.style.tone}</i>
+      </span>
+      <span class="map">${agentName(c.agentId)}</span>
+    </button>`;
+  }).join('') || '<div class="empty">还没有人物</div>';
+
+  $('#list').querySelectorAll('.ch').forEach(b => {
+    b.onclick = () => { S.sel = b.dataset.id; renderList(); renderEditor(); };
+  });
+}
+
+/* ============================================================
+   编辑器
+   ============================================================ */
+function renderEditor(){
+  const c = S.chars.find(x => x.id === S.sel);
+  const body = $('#edBody');
+  if(!c){
+    $('#edTitle').textContent = '人物配置';
+    $('#edSub').textContent = '';
+    body.innerHTML = '<div class="empty">左侧新建一个人物开始配置</div>';
+    return;
+  }
+  $('#edTitle').textContent = c.name;
+  $('#edSub').textContent = `更新于 ${new Date(c.updatedAt).toLocaleString('zh-CN', {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}`;
+
+  const preview = c.avatar
+    ? `<img src="${c.avatar}" style="width:100%;height:100%;object-fit:contain;transform:translate(${c.transform.x}%,${c.transform.y}%) scale(${c.transform.scale})">`
+    : `<div style="transform:translate(${c.transform.x}%,${c.transform.y}%) scale(${c.transform.scale})">${spriteSVG(c.sprite, 140)}</div>`;
+
+  body.innerHTML = `
+  <div class="ed">
+    <!-- 形象 -->
+    <section>
+      <div class="sec-t">形象（像素风 / 可上传替换）</div>
+      <div class="art-work">
+        <div>
+          <div class="frame" id="frame">
+            <div class="inner" id="pv">${preview}</div>
+            <span class="tagline">${c.avatar ? '自定义头像' : '生成像素'}</span>
+          </div>
+          <div class="upload">
+            <label class="btn sm" for="fAvatar">上传头像</label>
+            <input class="file" id="fAvatar" type="file" accept="image/*">
+            <label class="btn sm" for="fPortrait">上传立绘</label>
+            <input class="file" id="fPortrait" type="file" accept="image/*">
+            ${c.avatar || c.portrait ? '<button class="btn sm danger" id="clearArt">清除图片</button>' : ''}
+          </div>
+        </div>
+
+        <div class="sliders">
+          <div id="speciesPick">
+            <div style="font-size:11px;font-weight:700;color:var(--ink3);margin-bottom:6px">物种（保留原有形象特征）</div>
+            <div class="variants">
+              ${[['fox','狐狸'],['owl','猫头鹰'],['dog','柴犬'],['panda','熊猫'],['cat','猫'],['frog','青蛙'],['rabbit','兔'],['bird','蜂鸟'],['octopus','章鱼']].map(function(pair){
+                var v = pair[0], l = pair[1];
+                var cur = (c.sprite && c.sprite.species) || 'fox';
+                return '<button class="vr ' + (cur === v ? 'on' : '') + '" data-sp="' + v + '">' + l + '</button>';
+              }).join('')}
+            </div>
+          </div>
+          <div>
+            <div style="font-size:11px;font-weight:700;color:var(--ink3);margin-bottom:6px">导出</div>
+            <button class="btn sm" id="dlPixel">下载 PNG（8×）</button>
+          </div>
+          <div class="slider-row"><span>缩放</span><input type="range" id="sScale" min="60" max="200" value="${Math.round(c.transform.scale * 100)}"><b id="vScale">${c.transform.scale.toFixed(2)}×</b></div>
+          <div class="slider-row"><span>水平</span><input type="range" id="sX" min="-50" max="50" value="${c.transform.x}"><b id="vX">${c.transform.x}%</b></div>
+          <div class="slider-row"><span>垂直</span><input type="range" id="sY" min="-50" max="50" value="${c.transform.y}"><b id="vY">${c.transform.y}%</b></div>
+          <div class="insp-note">上传的图片会覆盖像素形象；棋盘格为透明区域参考。支持 PNG / JPG / GIF，建议 ≤ 400KB。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 绑定 -->
+    <section>
+      <div class="sec-t">智能体映射</div>
+      <div class="grid2">
+        <div class="f"><label>绑定 Agent</label>
+          <select class="select" id="fAgent">
+            <option value="">不绑定</option>
+            ${S.agents.map(a => {
+              const used = S.chars.find(x => x.agentId === a.id && x.id !== c.id);
+              return `<option value="${a.id}" ${c.agentId === a.id ? 'selected' : ''}>${a.name} · ${a.capability}${used ? '（已被 ' + used.name + ' 占用）' : ''}</option>`;
+            }).join('')}
+          </select>
+        </div>
+        <div class="f"><label>出处 / 作品</label><input class="input" id="fSource" value="${c.source}"></div>
+      </div>
+      <div class="insp-note" style="margin-top:6px">一个人物只对应一个 Agent；绑定后该 Agent 在工位场景里会显示这个人物的像素头像。</div>
+    </section>
+
+    <!-- 身份 -->
+    <section>
+      <div class="sec-t">身份设定</div>
+      <div class="grid2">
+        <div class="f"><label>人物名称</label><input class="input" id="fName" value="${c.name}"></div>
+        <div class="f"><label>口头禅</label><input class="input" id="fCatch" value="${c.identity.catchphrase || ''}" placeholder="例如：交给我吧！"></div>
+      </div>
+      <div class="f" style="margin-top:10px"><label>身份与性格</label>
+        <textarea class="input" id="fBio" rows="3" placeholder="它会怎么介绍自己？遇到问题时的反应？">${c.identity.bio || ''}</textarea>
+      </div>
+    </section>
+
+    <!-- 风格 -->
+    <section>
+      <div class="sec-t">对话风格</div>
+      <div class="grid2">
+        <div class="f"><label>语气</label>
+          <select class="select" id="fTone">
+            ${['元气','冷静','机械','活泼','温柔','毒舌'].map(t => `<option ${c.style.tone === t ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+        </div>
+        <div class="f"><label>回答长度</label>
+          <select class="select" id="fVerb">
+            ${['简短','结构化','清单式','详细'].map(t => `<option ${c.style.verbosity === t ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="switch" style="margin-top:10px">
+        <button class="tg ${c.style.emoji ? 'on' : ''}" id="tgEmoji"></button>
+        <span>允许使用表情符号</span>
+      </div>
+    </section>
+
+    <!-- 行为 -->
+    <section>
+      <div class="sec-t">行为设定</div>
+      <div class="f"><label>触发规则（每行一条：触发条件 → 行为）</label>
+        <textarea class="input" id="fTrig" rows="4" placeholder="被派活 → 先复述目标再动手">${(c.behavior.triggers || []).join('\n')}</textarea>
+      </div>
+    </section>
+
+    <!-- 逻辑 -->
+    <section>
+      <div class="sec-t">整体逻辑</div>
+      <div class="grid2">
+        <div class="f"><label>调度优先级（1-10）</label>
+          <div class="slider-row" style="grid-template-columns:1fr 42px">
+            <input type="range" id="fPri" min="1" max="10" value="${c.logic.priority}"><b id="vPri">${c.logic.priority}</b>
+          </div>
+        </div>
+        <div class="f"><label>可用工具（逗号分隔）</label><input class="input" id="fTools" value="${(c.logic.tools || []).join('、')}"></div>
+      </div>
+      <div class="f" style="margin-top:10px"><label>硬约束</label>
+        <input class="input" id="fCons" value="${c.logic.constraint || ''}" placeholder="例如：不擅自删除任何文件">
+      </div>
+    </section>
+  </div>
+
+  <div class="foot">
+    <button class="btn danger" id="btnDel">删除人物</button>
+    <div class="sp" style="flex:1"></div>
+    <button class="btn" id="btnRevert">放弃改动</button>
+    <button class="btn primary" id="btnSave">保存并应用</button>
+  </div>`;
+
+  bindEditor(c);
+}
+
+/* ---------------- 编辑器交互 ---------------- */
+function bindEditor(c){
+  const patch = {};
+  const repaint = () => {
+    const merged = { ...c, ...patch, sprite: Object.assign({}, c.sprite, patch.sprite || {}, window.__dirtySpecies ? { species: window.__dirtySpecies } : {}), transform: { ...c.transform, ...(patch.transform || {}) } };
+    const pv = $('#pv');
+    if(!pv) return;
+    if(patch.avatar !== undefined ? patch.avatar : c.avatar){
+      const src = patch.avatar !== undefined ? patch.avatar : c.avatar;
+      pv.innerHTML = `<img src="${src}" style="width:100%;height:100%;object-fit:contain;transform:translate(${merged.transform.x}%,${merged.transform.y}%) scale(${merged.transform.scale})">`;
+    } else {
+      pv.innerHTML = `<div style="transform:translate(${merged.transform.x}%,${merged.transform.y}%) scale(${merged.transform.scale})">${spriteSVG(merged.sprite, 140)}</div>`;
+    }
+  };
+
+  document.querySelectorAll('[data-var]').forEach(b => b.onclick = () => {
+    patch.sprite = { ...(patch.sprite || {}), variant: b.dataset.var };
+    document.querySelectorAll('[data-var]').forEach(x => x.classList.toggle('on', x === b));
+    repaint();
+  });
+  document.querySelectorAll('[data-pal]').forEach(b => b.onclick = () => {
+    patch.sprite = { ...(patch.sprite || {}), palette: b.dataset.pal };
+    document.querySelectorAll('[data-pal]').forEach(x => x.classList.toggle('on', x === b));
+    repaint();
+  });
+
+  const sScale = $('#sScale'), sX = $('#sX'), sY = $('#sY');
+  const syncT = () => {
+    patch.transform = { scale: Number(sScale.value) / 100, x: Number(sX.value), y: Number(sY.value) };
+    $('#vScale').textContent = (Number(sScale.value) / 100).toFixed(2) + '×';
+    $('#vX').textContent = sX.value + '%';
+    $('#vY').textContent = sY.value + '%';
+    repaint();
+  };
+  [sScale, sX, sY].forEach(el => el.oninput = syncT);
+
+  const fPri = $('#fPri');
+  fPri.oninput = () => $('#vPri').textContent = fPri.value;
+
+  const tg = $('#tgEmoji');
+  tg.onclick = () => { tg.classList.toggle('on'); };
+
+  const readFile = (file, key) => {
+    if(!file) return;
+    if(file.size > 400 * 1024){ toast('图片超过 400KB，请压缩后再上传'); return; }
+    const fr = new FileReader();
+    fr.onload = () => {
+      patch[key] = fr.result;
+      if(key === 'avatar') patch.portrait = null;
+      repaint();
+      toast('已载入，记得点「保存并应用」');
+    };
+    fr.readAsDataURL(file);
+  };
+  if($('#fAvatar')) $('#fAvatar').onchange = e => readFile(e.target.files[0], 'avatar');
+  if($('#fPortrait')) $('#fPortrait').onchange = e => readFile(e.target.files[0], 'portrait');
+
+  if($('#clearArt')) $('#clearArt').onclick = () => {
+    patch.avatar = null; patch.portrait = null;
+    repaint(); toast('已清除图片');
+  };
+
+  $('#btnSave').onclick = async () => {
+    const payload = {
+      name: $('#fName').value.trim(),
+      source: $('#fSource').value.trim(),
+      agentId: $('#fAgent').value || null,
+      sprite: { ...c.sprite, ...(patch.sprite || {}) },
+      transform: patch.transform || c.transform,
+      identity: { bio: $('#fBio').value.trim(), catchphrase: $('#fCatch').value.trim() },
+      style: { tone: $('#fTone').value, verbosity: $('#fVerb').value, emoji: $('#tgEmoji').classList.contains('on') },
+      behavior: { triggers: $('#fTrig').value.split('\n').map(s => s.trim()).filter(Boolean) },
+      logic: {
+        priority: Number($('#fPri').value),
+        tools: $('#fTools').value.split(/[,，、]/).map(s => s.trim()).filter(Boolean),
+        constraint: $('#fCons').value.trim()
+      }
+    };
+    if(patch.avatar !== undefined) payload.avatar = patch.avatar;
+    if(patch.portrait !== undefined) payload.portrait = patch.portrait;
+    if(!payload.name) return toast('名称不能为空');
+
+    const out = await api('/api/characters/' + c.id, 'PATCH', payload);
+    if(out.error) return toast(out.error);
+    toast('已保存，工位场景 1.2 秒内生效');
+    await load();
+  };
+
+  $('#btnRevert').onclick = () => { renderEditor(); toast('已放弃改动'); };
+
+  $('#btnDel').onclick = async () => {
+    if(!confirm(`删除人物「${c.name}」？绑定关系会一并解除。`)) return;
+    const out = await api('/api/characters/' + c.id, 'DELETE');
+    if(out.error) return toast(out.error);
+    S.sel = null;
+    toast('已删除');
+    await load();
+  };
+}
+
+/* ---------------- 新建 ---------------- */
+$('#btnNew').onclick = async () => {
+  const name = prompt('人物名称', '新人物');
+  if(!name) return;
+  const out = await api('/api/characters', 'POST', {
+    name,
+    source: '原创',
+    sprite: { variant: 'A', palette: 'red' },
+    identity: { bio: '', catchphrase: '' },
+    style: { tone: '元气', verbosity: '简短', emoji: true },
+    behavior: { triggers: [] },
+    logic: { priority: 5, tools: [], constraint: '' }
+  });
+  if(out.error) return toast(out.error);
+  S.sel = out.character.id;
+  toast(`已创建「${name}」`);
+  await load();
+};
+
+load();
+setInterval(async () => {
+  const st = await api('/api/state');
+  S.agents = st.agents || [];
+  // 只同步 Agent 下拉与映射状态，避免打断正在编辑的表单
+  renderList();
+}, 4000);
+
+/* ---- 像素形象统一走 PixelAvatar ---- */
+function spriteSVG(sprite, size, transform){
+  var sp = (sprite && sprite.species) || 'dog';
+  return PixelAvatar.svg(sp, size, {
+    transform: transform,
+    scarf: (sprite && sprite.scarf) || 'none',
+    kind: (sprite && sprite.kind) || 'agent',
+    glasses: sp === 'owl'
+  });
+}
+/* 物种切换 */
+document.addEventListener('click', function(e){
+  var b = e.target.closest('[data-sp]');
+  if(!b) return;
+  document.querySelectorAll('[data-sp]').forEach(function(x){ x.classList.toggle('on', x === b); });
+  window.__pendingSpecies = b.dataset.sp;
+  var pv = document.getElementById('pv');
+  if(pv && window.PixelAvatar){
+    pv.innerHTML = '<div style="transform:translate(0%,0%) scale(1)">' + PixelAvatar.svg(b.dataset.sp, 140, {scarf:'none'}) + '</div>';
+  }
+  var btn = document.getElementById('mSave');
+  window.__dirtySpecies = b.dataset.sp;
+});
+/* 下载 PNG */
+document.addEventListener('click', function(e){
+  if(!e.target.closest('#dlPixel')) return;
+  if(!window.PixelAvatar) return;
+  var sp = window.__pendingSpecies || 'dog';
+  var a = document.createElement('a');
+  a.href = PixelAvatar.dataURL(sp, 8, {scarf:'none'});
+  a.download = 'pixel-' + sp + '.png';
+  a.click();
+});
+</script>
+<script>
+(function(){
+  var t = document.querySelector('.tools') || document.querySelector('.top') || document.body;
+  var b = document.createElement('button');
+  b.id = 'themeBtn'; b.className = 'btn theme-btn'; b.type = 'button';
+  b.setAttribute('aria-label', '切换明暗主题'); b.textContent = '◑';
+  b.onclick = function(){
+    var d = document.documentElement;
+    var nx = d.dataset.theme === 'dark' ? 'light' : 'dark';
+    d.dataset.theme = nx;
+    try { localStorage.setItem('paw.theme', nx); } catch(e){}
+  };
+  t.appendChild(b);
+})();
+</script>
+</body>
+</html>

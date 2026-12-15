@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5449A3">
+<title>ACHEN · 训练工作台</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/achen.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/workbench.css">
+</head>
+<body>
+
+<div id="bootStatus" role="status">正在打开训练工作台…</div>
+<div id="authView" class="auth" hidden>
+  <aside class="auth-brand">
+    <div class="brand-mark"><img src="/achen.svg" alt="">ACHEN</div>
+    <h1>训练工作台</h1>
+    <p class="auth-lead">把一句训练目标，变成可执行、可打卡、可复盘的计划。</p>
+    <div class="auth-points">
+      <div><b>01</b><span>描述目标与限制</span></div>
+      <div><b>02</b><span>团队拆成训练方案</span></div>
+      <div><b>03</b><span>按周打卡与复盘</span></div>
+    </div>
+    <div class="auth-foot">ACHEN · 训练工作台</div>
+  </aside>
+  <main class="auth-panel">
+    <div class="auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button class="auth-tab on" data-auth-tab="login" role="tab">登录</button>
+        <button class="auth-tab" data-auth-tab="register" role="tab">有邀请码</button>
+        <button class="auth-tab" data-auth-tab="reset" role="tab">忘记密码</button>
+      </div>
+
+      <form id="loginForm" class="auth-form">
+        <label>邮箱<input id="loginEmail" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+        <label>密码<input id="loginPassword" type="password" autocomplete="current-password" placeholder="至少 8 位" required></label>
+        <button class="btn primary block" id="loginBtn" type="submit">进入工作台</button>
+      </form>
+
+      <form id="registerForm" class="auth-form" hidden>
+        <label>邀请码<input id="regInvite" required type="text" autocomplete="one-time-code" placeholder="inv_..."></label>
+        <label>姓名<input id="regName" type="text" autocomplete="name" placeholder="你的名字" required></label>
+        <label>邮箱<input id="regEmail" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+        <label>设置密码<input id="regPassword" type="password" autocomplete="new-password" minlength="8" placeholder="至少 8 位" required></label>
+        <button class="btn primary block" id="registerBtn" type="submit">创建账号</button>
+      </form>
+
+      <form id="resetForm" class="auth-form" hidden>
+        <label>邮箱<input id="resetEmail" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+        <label>重置码<input id="resetCode" required autocomplete="one-time-code" type="text" placeholder="rst_..."></label>
+        <label>新密码<input id="resetPassword" type="password" autocomplete="new-password" minlength="8" placeholder="至少 8 位" required></label>
+        <button class="btn primary block" id="resetBtn" type="submit">设置新密码</button>
+      </form>
+
+      <p id="authMsg" class="form-msg" role="status"></p>
+      <p class="auth-note">当前为邀请制内测。没有邀请码请联系你的教练或管理员。</p>
+    </div>
+  </main>
+</div>
+
+<div id="appView" class="app" hidden>
+  <aside class="sidebar">
+    <div class="side-brand"><img src="/achen.svg" alt="">ACHEN<span>训练</span></div>
+    <button id="newQuestion" class="btn new-question" data-scroll-ask><span aria-hidden="true">＋</span>新提问</button>
+    <nav class="side-nav" aria-label="主导航">
+      <button class="nav-item on" data-view="home">今日训练</button>
+      <button class="nav-item" data-view="plans">训练计划</button>
+      <button class="nav-item" data-view="knowledge">知识库</button>
+      <button class="nav-item" data-view="history">历史记录</button>
+      <button class="nav-item" data-view="me">我的档案</button>
+      <a class="nav-item studio-link" href="/studio" data-icon="studio">智能体工作台</a>
+    </nav>
+    <div class="side-user">
+      <button class="side-user-info" data-view="me"><span class="avatar" id="sideAvatar">A</span>
+        <span class="side-user-t"><b id="sideName">—</b><span id="sideRole">学员</span></span>
+      </button>
+      <button class="icon-btn" data-action="logout" data-icon="out" title="退出登录" aria-label="退出登录"></button>
+    </div>
+  </aside>
+  <div class="app-body">
+    <header class="mobile-head">
+      <div class="side-brand"><img src="/achen.svg" alt="">ACHEN</div>
+      <a href="/studio" class="studio-jump" data-icon="studio">智能体工作台</a>
+    </header>
+    <div id="networkStatus" role="status" hidden></div>
+
+    <main class="content">
+      <section class="page" data-page="home">
+        <div class="page-head">
+          <div><h2 id="homeHello">今日训练</h2><p class="eyebrow" id="homeDate"></p></div>
+          <button class="btn primary" id="homeAsk" data-scroll-ask>问团队</button>
+        </div>
+        <div id="homeBody"></div>
+      </section>
+
+      <section class="page" data-page="plans" hidden>
+        <div class="page-head"><div><h2>训练计划</h2></div></div>
+        <div id="plansBody"></div>
+      </section>
+
+      <section class="page" data-page="knowledge" hidden>
+        <div class="page-head"><div><h2>知识库</h2></div><span class="ws-chip" id="kbCount">—</span></div>
+        <div id="knowledgeBody"></div>
+      </section>
+
+      <section class="page" data-page="history" hidden>
+        <div class="page-head"><div><h2>历史记录</h2></div></div>
+        <div id="historyBody"></div>
+      </section>
+
+      <section class="page" data-page="me" hidden>
+        <div class="page-head"><div><h2>我的</h2></div></div>
+        <div id="meBody"></div>
+      </section>
+    </main>
+  </div>
+
+  <aside class="inspector" id="inspector" aria-label="个人空间"></aside>
+
+  <nav class="tabbar" aria-label="移动端导航">
+    <button class="tab on" data-view="home"><span>今日</span></button>
+    <button class="tab" data-view="plans"><span>计划</span></button>
+    <button class="tab" data-view="knowledge"><span>知识</span></button>
+    <button class="tab" data-view="history"><span>历史</span></button>
+    <button class="tab" data-view="me"><span>我的</span></button>
+  </nav>
+</div>
+
+<dialog id="modalRoot" aria-labelledby="modalTitle"></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="/studio-art.js"></script>
+<script src="/workbench.js"></script>
+</body>
+</html>

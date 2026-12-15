@@ -1,0 +1,31 @@
+{
+  "name": "Achen Workbench · 训练工作台",
+  "short_name": "Achen",
+  "description": "把训练目标变成可执行、可打卡、可复盘的计划。",
+  "start_url": "/workbench",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F5F6F0",
+  "theme_color": "#171B40",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/workbench-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/workbench-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/workbench-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

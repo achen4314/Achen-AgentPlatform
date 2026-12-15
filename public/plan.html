@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>训练方案 · marvis</title>
+<style>
+:root{
+  --bg:#F3EEE1;--panel:#FFFDF7;--ink:#1D231A;--ink2:#48503F;--ink3:#77816C;
+  --line:#E5DECB;--lime:#B7D450;--lime-d:#6F8A18;--lime-l:#F1F8DA;--lime-b:#DDE8BF;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:860px;margin:0 auto;padding:22px 20px 60px}
+.ph{display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:-.01em}
+.brand i{width:22px;height:22px;border-radius:6px;background:var(--lime);display:inline-block;
+  box-shadow:inset 0 -3px 0 rgba(0,0,0,.12)}
+.brand small{font:600 10px/1 var(--mono);color:var(--ink3);letter-spacing:.14em;text-transform:uppercase}
+.sp{flex:1}
+.acts{display:flex;gap:8px}
+.btn{height:32px;padding:0 13px;border-radius:8px;border:1px solid var(--line);background:var(--panel);
+  color:var(--ink2);font:inherit;font-size:12.5px;cursor:pointer}
+.btn:hover{border-color:var(--lime-b);color:var(--ink)}
+.btn.primary{background:#1C3025;border-color:#1C3025;color:#fff;font-weight:600}
+.btn.primary:hover{background:#2A4531}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;
+  box-shadow:0 10px 30px -26px rgba(30,40,25,.5);overflow:hidden}
+.ch{padding:20px 22px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,var(--lime-l),transparent)}
+.ch h1{margin:0;font-size:21px;letter-spacing:-.02em}
+.ch p{margin:6px 0 0;font-size:12.5px;color:var(--ink3)}
+.meta{display:flex;gap:6px;margin-top:11px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;height:23px;padding:0 9px;border-radius:999px;
+  background:#fff;border:1px solid var(--lime-b);font-size:11.5px;color:var(--lime-d);font-weight:600}
+.cb{padding:6px 22px 20px}
+.day{padding:15px 0;border-bottom:1px dashed var(--line)}
+.day:last-child{border-bottom:0}
+.dh{display:flex;align-items:baseline;gap:9px;margin-bottom:9px}
+.dh b{font-size:14.5px}
+.dh span{margin-left:auto;font:600 11px/1 var(--mono);color:var(--ink3);background:var(--lime-l);
+  padding:4px 7px;border-radius:6px}
+.ex{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 10px;border-radius:9px;margin-bottom:5px;
+  background:#FBFCF6;border:1px solid #EDF1E2}
+.ex b{font-size:13px}
+.ex .dos{font:600 12px/1.5 var(--mono);color:var(--lime-d);text-align:right}
+.ex .ld{font-size:11.5px;color:var(--ink3)}
+.ex .nt{grid-column:1/-1;font-size:11.5px;color:#8A6412;margin-top:3px}
+.pf{margin-top:18px;text-align:center;font-size:11.5px;color:var(--ink3)}
+.empty{max-width:520px;margin:80px auto;text-align:center;color:var(--ink3)}
+.empty b{display:block;font-size:16px;color:var(--ink);margin-bottom:8px}
+@media (max-width:620px){
+  .wrap{padding:16px 12px 40px}
+  .ch{padding:16px 15px 13px}.cb{padding:4px 15px 16px}
+  .ch h1{font-size:18px}
+  .ex{grid-template-columns:1fr}
+  .ex .dos{text-align:left}
+}
+/* 跟随系统深色；打印时强制回到浅色 */
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#10140E;--panel:#171C13;--ink:#E6EBE0;--ink2:#B4BFAC;--ink3:#8A9583;
+    --line:#2A3326;--lime:#B7D450;--lime-d:#C8E07A;--lime-l:#232C1C;--lime-b:#33422A;
+  }
+  body{background:var(--bg);color:var(--ink)}
+  .ch{background:linear-gradient(180deg,#232C1C,transparent)}
+  .ex{background:#1A2118;border-color:#28331F}
+  .ex .dos{color:#C8E07A}
+  .ex .nt{color:#D6A94E}
+  .chip{background:#1A2118}
+  .dh span{background:#232C1C;color:#B4BFAC}
+  .btn{background:#1A2118;border-color:#2A3326;color:#B4BFAC}
+  .btn:hover{border-color:#3A4A33;color:#E6EBE0}
+  .btn.primary{background:#B7D450;border-color:#B7D450;color:#10140E}
+  .btn.primary:hover{background:#C8E07A}
+  .card{box-shadow:0 10px 30px -26px rgba(0,0,0,.9)}
+}
+
+@media print{
+  :root{
+    --bg:#FFFFFF;--panel:#FFFFFF;--ink:#111111;--ink2:#333333;--ink3:#666666;
+    --line:#DDDDDD;--lime-d:#4E6A10;--lime-l:#F7F9EF;--lime-b:#CFCFCF;
+  }
+  body{background:#fff !important;color:#111 !important}
+  .ch{background:#F7F9EF !important}
+  .ex{background:#FAFAFA !important}
+  .chip{background:#fff !important}
+  .btn{display:none}
+
+  @page{margin:12mm}
+  body{background:#fff}
+  .ph .acts{display:none}
+  .wrap{max-width:none;padding:0}
+  .card{box-shadow:none;border-color:#ddd}
+  .day{break-inside:avoid}
+  .ex{break-inside:avoid;background:#fafafa;border-color:#ccc}
+  .ex b{color:#111}
+  .chip{border-color:#bbb;color:#3d5410}
+  .ch{background:#f7f9ef}
+}
+html{color-scheme:light}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="ph">
+    <div class="brand"><i></i><div>marvis<br><small>training plan</small></div></div>
+    <div class="sp"></div>
+    <div class="acts">
+      <button class="btn" id="btnPrint">打印 / 存 PDF</button>
+      <button class="btn" id="btnPng">下载图片</button>
+      <button class="btn primary" id="btnApp">去打卡</button>
+    </div>
+  </header>
+  <main id="plan"></main>
+  <p class="pf">由 marvis 体育 Agent 协作生成 · 训练请结合自身状态调整</p>
+</div>
+<script src="/plan.js"></script>
+</body>
+</html>

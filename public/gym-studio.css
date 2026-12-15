@@ -1,0 +1,22 @@
+/* 与智能体工作台共用浅色基调。场景着色、夜间主题仍由训练台管理。 */
+:root:not(.dark) {
+  --bg:#f6f6fa;--panel:#fff;--panel2:#fafafd;--ink:#20212a;--ink2:#474957;--ink3:#686b7d;--ink4:#717486;
+  --line:#e5e5ed;--line2:#d5d4e0;--lime:#d6d0ff;--lime-d:#554a9e;--lime-l:#f0eefb;--lime-b:#dcd6fa;
+  --forest:#4f458e;--forest2:#655aa4;--tx-brand:#524895;--ring:#514693;--sel:#efedfa;
+  --bg-paper:#fff;--bg-tint:#faf9ff;--bg-lime:#efedf9;--panel-rgb:255,255,255;--bg-rgb:246,246,250;
+  --r-lg:14px;--r-md:10px;--r-sm:8px;--gr-paper:#fff;--gr-tint:#fafafd;--sh1:0 2px 6px #26214305;
+}
+html:not(.dark) #btnSend:not(:disabled),html:not(.dark) .btn.primary:not(:disabled){background:#554a9e;color:white;border-color:#554a9e}
+.top-nav a { white-space: nowrap }
+@media (min-width:681px) and (max-width:940px){.gym-brand div span,.gym-top .user-chip>div{display:none}.gym-top{gap:5px;padding-inline:10px}.top-nav a{padding:6px}}
+@media (max-width:680px){.gym-top .gym-brand{min-width:0}.gym-top .top-nav{overflow:auto}}
+
+.stage-bar .stage-switch{border:0;color:var(--forest);background:var(--bg-lime);border-radius:7px;padding:6px 8px;font-size:12px;font-weight:600;white-space:nowrap}
+.stage-switch[hidden],.stage-viewport[hidden],.pixel-mode .stage-collapse,.pixel-mode .stage-help{display:none!important}
+.stage-card.pixel-mode .stage-bar{flex-wrap:wrap;gap:6px}
+.stage-card.pixel-mode{align-self:start}
+#gymPixels .studio-seat{font-size:14px}
+@media(max-width:700px){.pixel-mode .stage-count{display:none}.stage-bar .stage-switch{min-height:34px}}
+.team-portrait{display:block;image-rendering:pixelated;border-radius:7px}
+.gym-brand .gym-mk{background:url('/achen.svg') center / contain no-repeat}
+.gym-mk i,.gym-mk::after{display:none}

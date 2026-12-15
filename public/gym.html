@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Achen · 体育 Agent 协作训练台</title>
+<script>
+/* 主题必须在样式表之前决定，否则深色模式会先闪一帧白 */
+(function () {
+  try {
+    var q = new URLSearchParams(location.search).get('theme');
+    var saved = localStorage.getItem('mv_theme');
+    var pick = q === 'dark' || q === 'light' ? q : saved;
+    var dark = pick ? pick === 'dark'
+      : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (dark) document.documentElement.classList.add('dark');
+    if (pick) document.documentElement.dataset.theme = pick;
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="/gym.css" />
+<link rel="stylesheet" href="/gym-studio.css" />
+</head>
+<body>
+
+<!-- 首屏加载态：脚本解析与首个接口返回前先给个明确反馈，避免白屏 -->
+<div class="boot-splash" id="bootSplash" aria-hidden="true">
+  <div class="bs-mark"><i></i><i></i><i></i><i></i></div>
+  <p>正在就位…</p>
+</div>
+
+<header class="gym-top">
+  <a class="gym-brand" href="/">
+    <span class="gym-mk"><i></i></span>
+    <div><b>ACHEN</b><span>Sports agent gym</span></div>
+  </a>
+  <nav class="top-nav">
+    <a href="/gym" class="on">健身工位</a>
+    <a href="/studio#/team?mode=gym">智能体团队</a>
+    <a href="/marvis.html">控制台</a>
+  </nav>
+  <div class="sp"></div>
+  <button class="btn sm icon-btn" id="btnTheme" title="切换深浅色（T）" aria-label="切换深浅色">☾</button>
+  <button class="btn sm icon-btn" id="btnHelp" title="快捷键与操作说明（?）" aria-label="帮助">?</button>
+  <button class="btn sm" id="btnHistory">上次方案</button>
+  <button class="btn sm" id="btnMe">我的空间</button>
+  <div class="user-chip"><span class="av" id="userAv">M</span><div><b id="userName">—</b><span id="userRole">—</span></div></div>
+  <button class="btn sm" id="btnLogout">退出</button>
+</header>
+
+<main class="wrap">
+<div id="gymView">
+
+  <!-- 流程 + 全局状态 -->
+  <div class="subbar">
+    <ol class="flow" id="flow" aria-label="使用流程">
+      <li data-flow="ask" class="on" role="button" tabindex="0"><b>1</b><span>说明目标</span></li>
+      <li data-flow="run" role="button" tabindex="0"><b>2</b><span>团队协作</span></li>
+      <li data-flow="plan" role="button" tabindex="0"><b>3</b><span>拿到方案</span></li>
+      <li data-flow="log" role="button" tabindex="0"><b>4</b><span>训练打卡</span></li>
+    </ol>
+    <div class="sp"></div>
+    <div class="substats" aria-label="实时状态">
+      <span><b id="statOnline">6</b><em>成员</em></span>
+      <span><b id="statWorking">0</b><em>训练中</em></span>
+    </div>
+  </div>
+
+  <section class="workbench">
+
+    <!-- 左：对话 / 提问 -->
+    <aside class="collab">
+      <div class="collab-h">
+        <b>团队对话</b><span class="live-dot-sm"></span>
+        <span class="sp"></span>
+        <span class="ask-state" id="askState"><i></i><span>待命 · 6 个 Agent 在线</span></span>
+      </div>
+
+      <div class="team-strip" id="teamStrip"></div>
+      <div class="collab-sub"><b>实时对话</b><span class="sp"></span></div>
+      <div class="feed chat" id="feed" role="log" aria-live="polite" aria-relevant="additions text">
+        <div class="chat-empty">说一句训练目标，团队开始拆解。</div>
+      </div>
+      <div class="remind-bar" id="remindBar" hidden>
+        <span class="rb-ic">◔</span>
+        <span class="rb-txt"><b>今天还没打卡</b><em>练 20 分钟也算完成</em></span>
+        <button class="rb-go" id="rbGo">去打卡</button>
+        <button class="rb-x" id="rbClose" aria-label="稍后提醒">✕</button>
+      </div>
+      <div class="chat-hint">拖拽换台 · 双击改名</div>
+      <div class="collab-ask" id="heroCard">
+        <div class="compose-title">今天想怎么练？</div>
+        <div class="suggest" id="suggest">
+          <button data-q="我想 8 周提升深蹲和卧推，每周 4 练，右膝偶尔不舒服">8 周提升深蹲/卧推</button>
+          <button data-q="硬拉时腰容易酸，怎么调整动作和训练计划">硬拉腰酸怎么调</button>
+          <button data-q="减脂期每周 3 练，怎么安排力量训练和有氧">减脂期 3 练</button>
+          <button data-q="睡眠不足 6 小时，今天还要练腿吗">睡眠不足还练腿吗</button>
+        </div>
+        <div class="ask-input">
+          <textarea id="question" rows="2" placeholder="目标、每周次数、器械、疼痛限制…"></textarea>
+          <div class="ask-under">
+            <span class="assign-chip" id="assignChip" hidden><b>指派</b><em id="assignName">—</em><button id="assignClear" aria-label="取消指派">✕</button></span>
+            <span class="ask-hint">Enter 发送</span>
+            <span class="sp"></span>
+            <span class="ask-count" id="askCount">0 字</span>
+          </div>
+        </div>
+        <button class="btn lime ask-go" id="btnAsk"><span>让团队开始</span><i class="spin"></i></button>
+      </div>
+
+      <div class="collab-foot">
+        <a class="hero-link" href="/marvis.html#/runs">运行记录 →</a>
+        <span class="sp"></span>
+        <span class="tiny muted">本地模型路由</span>
+      </div>
+    </aside>
+
+    <!-- 中：12 台位训练场 -->
+    <div class="stage-card">
+      <div class="stage-bar">
+        <b><span class="sn">02</span>协作现场</b>
+        <span class="stage-count" id="stageCount">6 / 12 台位</span>
+        <span class="sp"></span>
+        <span id="stageState" aria-live="polite">等待提问</span>
+        <button class="stage-switch" id="pixelPause" hidden>暂停动画</button>
+        <button class="stage-switch" id="stageSwitch" hidden>台位管理</button>
+        <button class="stage-collapse" id="btnStageCollapse" aria-expanded="false">展开</button>
+        <button class="stage-help" id="btnStageHelp" title="操作说明">?</button>
+      </div>
+      <div class="stage-phases" id="stagePhases" aria-hidden="true"></div>
+      <div id="gymPixels" hidden></div>
+      <div class="stage-viewport" id="stageViewport">
+        <div class="gym-scale" id="gymScale">
+          <div class="gym-stage" id="gymStage"></div>
+        </div>
+        <div class="stage-swipe">左右滑动 · 12 个台位</div>
+        <div class="stage-dock">
+          <span class="dock-item"><kbd>1–6</kbd>选 Agent</span>
+          <span class="dock-item"><kbd>Space</kbd>派活</span>
+          <span class="dock-item"><kbd>拖拽</kbd>换台位</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右：协作状态 + 花名册 -->
+    <aside class="side">
+      <div class="side-h"><b>本次协作</b><span class="side-pill" id="runPill">待命</span><span class="sp"></span><span class="tiny muted" id="runId">—</span></div>
+      <div class="side-b">
+        <div class="run-card">
+          <div class="rc-ring">
+            <svg viewBox="0 0 68 68" aria-hidden="true">
+              <circle class="rc-bg" cx="34" cy="34" r="29"></circle>
+              <circle class="rc-fg" id="runRing" cx="34" cy="34" r="29"></circle>
+            </svg>
+            <div class="rc-ring-t"><b id="runPct">—</b><span>完成度</span></div>
+          </div>
+          <div class="rc-body">
+            <div class="run-state" id="runState"><span class="dot"></span><span><b>待命</b> · 输入问题开始</span></div>
+            <div class="rc-nums">
+              <div><b id="runStep">—</b><span>步骤</span></div>
+              <div><b id="runTime">0:00</b><span>用时</span></div>
+              <div><b id="runTokens">—</b><span>tokens</span></div>
+            </div>
+            <div class="run-controls" id="runControls" hidden>
+              <button class="run-ctl" id="btnSkipAnim" title="跳过走路、交接与等待动画，直接等结果">跳过演示</button>
+              <button class="run-ctl" id="btnStopWait" title="停止前端等待，不强制结束后台任务">停止等待</button>
+              <button class="run-ctl danger" id="btnCancelRun" title="取消后台运行，已完成的步骤保留" disabled>取消运行</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="next-card" id="sideNext"></div>
+
+        <div class="side-sub side-sub-auto"><b>自动化</b><span class="sp"></span><span class="tiny muted" id="autoSummary">—</span></div>
+        <div class="side-auto" id="autoReports"></div>
+
+        <div class="sel-card" id="selCard" hidden>
+          <div class="sel-top"><span class="sel-av"></span><div><b class="sel-name">—</b><span class="sel-role">—</span></div><span class="sel-st">待命</span></div>
+          <div class="sel-acts">
+            <button data-sact="assign">派活</button>
+            <button data-sact="work">训练</button>
+            <button data-sact="rest">休息</button>
+            <button data-sact="rename">改名</button>
+            <button data-sact="off">下班</button>
+          </div>
+        </div>
+
+        <div class="side-sub"><b>台位与人员</b><span class="sp"></span><span class="tiny muted" id="teamCount">6 / 12 台位</span></div>
+        <div class="roster-grid" id="rosterGrid"></div>
+        <div class="side-sub side-sub-stats"><b>训练概览</b><span class="sp"></span><span class="tiny muted">个人空间</span></div>
+        <div class="side-stats" id="sideStats"></div>
+        <div class="side-sub side-sub-recent"><b>打卡</b><span class="sp"></span><span class="tiny muted">最近 7 天</span></div>
+        <div class="side-week" id="sideWeek" aria-label="最近 7 天打卡"></div>
+        <div class="side-recent" id="sideRecent"></div>
+        <div class="side-note">拖到空台位即换台 · 拖到出口即下班</div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- 方案 / 打卡入口 -->
+  <section id="result"></section>
+</div>
+
+<section id="taskView" class="page-view hidden"></section>
+<section id="meView" class="page-view hidden"></section>
+</main>
+
+<nav class="mobile-bar" id="mobileBar" aria-label="快捷操作">
+  <button data-mb="ask" class="on"><b>提问</b><span>说目标</span></button>
+  <button data-mb="stage"><b>现场</b><span>看协作</span></button>
+  <button data-mb="log"><b>打卡</b><span>今日训练</span></button>
+  <button data-mb="me"><b>空间</b><span>指标与评估</span></button>
+</nav>
+
+<div class="toasts" id="toasts"></div>
+<div id="modalRoot"></div>
+
+<script src="/pixel.js"></script>
+<script src="/gym-art.js"></script>
+<script src="/studio-art.js"></script>
+<script src="/gym-me-views.js"></script>
+<script src="/gym.js"></script>
+</body>
+</html>

@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<script src="/brand.js"></script>
+<script>try{var q=(location.search.match(/theme=(dark|light)/)||[])[1];document.documentElement.dataset.theme=q||localStorage.getItem("paw.theme")||"light"}catch(e){}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Achen Office · 后台管理</title>
+<style>
+:root{
+  --bg:#F0F3E8;--panel:#fff;--line:#DFE5CD;--line2:#C5CFA8;
+  --ink:#1E241B;--ink2:#48513F;--ink3:#79826B;--ink4:#A6AF95;
+  --accent:#8FAE2B;--accent-d:#6E8A1B;
+  --ok:#10b981;--warn:#f59e0b;--violet:#7c6cf5;--pink:#f472b6;--muted:#94a3b8;
+  --r-sm:8px;--r-md:12px;--r-lg:16px;
+  --sh1:0 1px 2px rgba(18,26,34,.05);--sh2:0 6px 18px -6px rgba(18,26,34,.14);
+  --sh3:0 28px 60px -20px rgba(18,26,34,.3);
+  --ease:cubic-bezier(.16,1,.3,1);--spring:cubic-bezier(.34,1.45,.64,1);
+}
+*{box-sizing:border-box}
+body{
+  margin:0;min-height:100vh;color:var(--ink);
+  background:radial-gradient(900px 460px at 6% -10%,#fff7ef,transparent 60%),var(--bg);
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3,p{margin:0}
+button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
+input,select{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums}
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:#ccd5de;border-radius:99px;border:2.5px solid transparent;background-clip:content-box}
+
+.top{display:flex;align-items:center;gap:12px;padding:12px 22px;background:rgba(255,255,255,.8);border-bottom:1px solid var(--line);backdrop-filter:blur(14px);position:sticky;top:0;z-index:30}
+.logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(150deg,#2a2118,#413126);display:grid;place-items:center;box-shadow:var(--sh1)}
+.brand b{display:block;font-size:14.5px;letter-spacing:-.02em;line-height:1.2}
+.brand span{display:block;font-size:12px;color:var(--ink3)}
+.sp{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:var(--r-sm);background:var(--panel);border:1px solid var(--line);font-size:13px;font-weight:600;color:var(--ink2);box-shadow:var(--sh1);transition:all .18s var(--ease);white-space:nowrap;text-decoration:none}
+.btn:hover{border-color:var(--line2);box-shadow:var(--sh2)}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.primary:hover{background:#242c36}
+.btn.warm{background:var(--accent);border-color:var(--accent);color:#26300F}
+.btn.warm:hover{background:#A6C43A}
+.btn.danger{color:#c4373c;border-color:#f2d4d6;background:#fdf3f3}
+.btn.danger:hover{background:#fbe9e9;border-color:#e9bfc2}
+.btn.sm{height:27px;padding:0 9px;font-size:12px}
+
+.wrap{max-width:1180px;margin:0 auto;padding:20px 22px 60px}
+.page-head{display:flex;align-items:flex-end;gap:14px;margin-bottom:16px;flex-wrap:wrap}
+.page-head h1{font-size:23px;font-weight:700;letter-spacing:-.035em}
+.page-head p{font-size:13px;color:var(--ink3);margin-top:4px}
+.page-head .acts{margin-left:auto;display:flex;gap:7px}
+
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-bottom:15px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;box-shadow:var(--sh1)}
+.kpi .l{font-size:12px;color:var(--ink3)}
+.kpi .v{font-size:23px;font-weight:700;letter-spacing:-.04em;line-height:1.2}
+.kpi .v small{font-size:12px;color:var(--ink3);font-weight:600;margin-left:2px;letter-spacing:0}
+.bar{height:4px;border-radius:99px;background:#e9eef3;overflow:hidden;margin-top:7px}
+.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--accent),#D6E67F);transition:width .6s var(--ease)}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh1);overflow:hidden}
+.card-head{display:flex;align-items:center;gap:9px;padding:12px 15px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.card-head .t{font-size:14px;font-weight:700}
+.card-head .s{font-size:12px;color:var(--ink3)}
+.tools{margin-left:auto;display:flex;gap:6px;align-items:center}
+.input,.select{height:31px;padding:0 9px;border-radius:7px;border:1px solid var(--line);background:#fff;font-size:13px;outline:none;transition:border-color .18s,box-shadow .18s}
+.input:focus,.select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(143,174,43,.14)}
+.input::placeholder{color:var(--ink4)}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink4);padding:9px 14px;background:#fafbfc;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 14px;border-bottom:1px solid #f0f3f6;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tbody tr{transition:background .15s}
+tbody tr:hover{background:#fbfcfd}
+
+.who{display:flex;align-items:center;gap:9px}
+.av{width:34px;height:34px;border-radius:10px;background:#f5f7f9;display:grid;place-items:center;flex:none;overflow:hidden}
+.nm{font-weight:650;letter-spacing:-.01em;line-height:1.25}
+.sb{font-size:11.5px;color:var(--ink3)}
+.badge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:99px;font-size:11.5px;font-weight:700;background:#f1f4f7;color:var(--ink2);white-space:nowrap}
+.badge.agent{background:#efedff;color:#5a4ad1}
+.badge.emp{background:#eafaf3;color:#08795a}
+.badge.red{background:#fdeceb;color:#c4373c}
+.badge.green{background:#e9f8ef;color:#07734a}
+.badge.blue{background:#eaf1fd;color:#2a5fbd}
+.dot{width:7px;height:7px;border-radius:99px;background:var(--muted);flex:none;display:inline-block}
+.dot[data-s="working"]{background:var(--ok)}
+.dot[data-s="thinking"]{background:var(--warn)}
+.dot[data-s="meeting"]{background:var(--violet)}
+.dot[data-s="break"]{background:var(--pink)}
+.acts{display:flex;gap:5px;justify-content:flex-end}
+
+.empty{padding:44px 20px;text-align:center;color:var(--ink3);font-size:13px}
+
+.overlay{position:fixed;inset:0;z-index:80;background:rgba(21,26,32,.34);backdrop-filter:blur(5px);display:grid;place-items:center;padding:18px;animation:fade .18s var(--ease)}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.modal{width:min(520px,100%);background:var(--panel);border-radius:18px;box-shadow:var(--sh3);overflow:hidden;animation:pop .32s var(--spring) both}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+.modal-head{display:flex;align-items:center;gap:9px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.modal-head .t{font-size:14px;font-weight:700}
+.modal-body{padding:14px 16px;display:grid;gap:11px;max-height:64vh;overflow-y:auto}
+.field{display:grid;gap:5px}
+.field label{font-size:12px;font-weight:700;color:var(--ink3);letter-spacing:.02em}
+.field .input,.field .select{height:34px;width:100%}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.modal-foot{display:flex;gap:8px;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line);background:#fbfcfd}
+
+.species{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.sp-item{border:1.5px solid var(--line);border-radius:10px;padding:6px 2px;display:grid;justify-items:center;gap:2px;background:#fff;transition:all .16s var(--ease)}
+.sp-item:hover{border-color:var(--line2);transform:translateY(-1px)}
+.sp-item.on{border-color:var(--accent);background:#F6F9E9;box-shadow:0 0 0 3px rgba(143,174,43,.12)}
+.sp-item span{font-size:10.5px;color:var(--ink3);font-weight:600}
+
+.toasts{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:grid;gap:6px;z-index:200}
+.toast{padding:8px 14px;border-radius:99px;background:rgba(21,26,32,.94);color:#fff;font-size:13px;font-weight:600;box-shadow:var(--sh3);animation:pop .3s var(--spring) both}
+
+@media (max-width:860px){
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .row2{grid-template-columns:1fr}
+  .wrap{padding:14px}
+  table{font-size:12px}
+  th,td{padding:8px 10px}
+}
+
+/* 暗色主题（跟随主应用的 paw.theme） */
+[data-theme="dark"]{
+  --bg:#12150F;--panel:#191D17;--line:#2A3126;--line2:#3B4635;
+  --ink:#E9EEE1;--ink2:#B4BDA8;--ink3:#808B74;--ink4:#5F6A55;
+  --ok:#34d399;--bad:#f87171;
+  --sh1:0 1px 2px rgba(0,0,0,.5),0 1px 1px rgba(0,0,0,.3);
+  --sh2:0 6px 18px -6px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.4);
+  --sh3:0 28px 60px -20px rgba(0,0,0,.75),0 2px 8px rgba(0,0,0,.5);
+}
+[data-theme="dark"] body{background:var(--bg);color:var(--ink)}
+[data-theme="dark"] .top{background:rgba(23,28,35,.9);border-color:var(--line)}
+[data-theme="dark"] .input,[data-theme="dark"] .select,[data-theme="dark"] textarea,
+[data-theme="dark"] .sp-item{background:#20251C;border-color:#2F372A;color:#e6ecf2}
+[data-theme="dark"] .sp-item.on{background:#2a2117;border-color:var(--accent)}
+[data-theme="dark"] .btn:hover{background:#1f262e}
+[data-theme="dark"] table th{background:#20251C}
+[data-theme="dark"] tr:hover td{background:#20251C}
+[data-theme="dark"] .modal-foot{background:#151911}
+
+.theme-btn{margin-left:6px}
+
+.logo{width:38px;height:38px;border-radius:11px;flex:none;display:grid;place-items:center;
+  background:#fff;border:1px solid var(--line);overflow:hidden}
+.logo .mk{display:grid;place-items:center;line-height:0}
+.logo .mk-dark{display:none}
+[data-theme="dark"] .logo{background:#384843;border-color:#46584E}
+[data-theme="dark"] .logo .mk-light{display:none}
+[data-theme="dark"] .logo .mk-dark{display:grid}
+</style>
+</head>
+<body>
+<header class="top">
+  <span class="logo" data-logo="20" aria-label="Achen Office"></span>
+  <div class="brand"><b>Achen Office · 后台管理</b><span>Agent 资产与工位分配</span></div>
+  <div class="sp"></div>
+  <a class="btn" href="/characters.html" style="text-decoration:none">人物智能体</a>
+  <a class="btn" href="/" style="text-decoration:none">← 回到工位场景</a>
+  <button class="btn warm" id="btnNew">＋ 新增 Agent</button>
+</header>
+
+<div class="wrap">
+  <div class="page-head">
+    <div>
+      <h1>Agent 管理</h1>
+      <p>这里改动会实时同步到工位场景：新增、删除、改状态、换工位，前端 1.2 秒内可见。</p>
+    </div>
+    <div class="acts">
+      <button class="btn" id="btnReset">恢复演示数据</button>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="l">Agent 总数</div><div class="v num" id="kTotal">—</div><div class="bar"><i id="kTotalBar" style="width:0%"></i></div></div>
+    <div class="kpi"><div class="l">智能体 / 员工</div><div class="v num" id="kKind">—</div><div style="font-size:10.5px;color:var(--ink4);margin-top:7px">按 kind 字段划分</div></div>
+    <div class="kpi"><div class="l">在岗（专注）</div><div class="v num" id="kWorking">—</div><div style="font-size:10.5px;color:var(--ink4);margin-top:7px">status = working</div></div>
+    <div class="kpi"><div class="l">工位占用</div><div class="v num" id="kDesk">—</div><div class="bar"><i id="kDeskBar" style="width:0%"></i></div></div>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <span class="t">成员列表</span>
+      <span class="s" id="listCount"></span>
+      <div class="tools">
+        <input class="input" id="q" placeholder="搜索名称 / 能力" style="width:150px" />
+        <select class="select" id="fKind">
+          <option value="">全部类型</option>
+          <option value="agent">智能体</option>
+          <option value="emp">员工</option>
+        </select>
+        <select class="select" id="fStatus">
+          <option value="">全部状态</option>
+          <option value="working">专注</option>
+          <option value="idle">待命</option>
+          <option value="thinking">思考</option>
+          <option value="meeting">会议</option>
+          <option value="break">休息</option>
+          <option value="offline">离线</option>
+        </select>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th style="min-width:180px">成员</th>
+            <th>类型</th>
+            <th>能力</th>
+            <th>状态</th>
+            <th>工位</th>
+            <th>围脖</th>
+            <th style="text-align:right">操作</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="empty" style="display:none">没有匹配的成员</div>
+  </section>
+</div>
+
+<div class="toasts" id="toasts"></div>
+<div id="modalRoot"></div>
+
+<script>
+/* ============ 常量 ============ */
+const PAL = {
+  dog:{fur:'#e9a75f',dark:'#c8813c',ear:'#b06c2c'},
+  cat:{fur:'#d3cbc2',dark:'#a2958a',ear:'#f0b3bd'},
+  panda:{fur:'#f7f7f7',dark:'#2b2b31',ear:'#2b2b31'},
+  fox:{fur:'#f08a4b',dark:'#cb662a',ear:'#3a2b26'},
+  rabbit:{fur:'#f9f4f8',dark:'#e0d3dc',ear:'#f8c3ce'},
+  frog:{fur:'#8bcf7e',dark:'#66ab5a',ear:'#66ab5a'},
+  owl:{fur:'#a396ce',dark:'#6f6199',ear:'#5b4f82'},
+  octopus:{fur:'#7db9d8',dark:'#4d90b1',ear:'#4d90b1'},
+  bird:{fur:'#63c8a8',dark:'#3ea687',ear:'#f4b942'}
+};
+const SPECIES_LABEL = {dog:'柴犬',cat:'猫',panda:'熊猫',fox:'狐狸',rabbit:'兔',frog:'青蛙',owl:'猫头鹰',octopus:'章鱼',bird:'蜂鸟'};
+const SCARF_HEX = {red:'#e8523f',green:'#2fa36b',blue:'#3f7fe8',none:null};
+const STATUS_LABEL = {idle:'待命',working:'专注',thinking:'思考',meeting:'会议',break:'休息',offline:'离线'};
+const DESKS = ['A1','A2','B1','B2','C1','C2','D1','D2'];
+
+const $ = s => document.querySelector(s);
+let STATE = {agents:[],tasks:[],office:{}};
+let editing = null;
+
+/* ============ 迷你头像 ============ */
+function miniAvatar(a){
+  const p = PAL[a.species] || PAL.dog;
+  const scarf = SCARF_HEX[a.scarf] || 'transparent';
+  return `<svg width="28" height="28" viewBox="0 0 32 32">
+    <circle cx="16" cy="17" r="11" fill="${p.fur}"/>
+    <ellipse cx="7" cy="9" rx="4" ry="5.5" fill="${p.ear}" transform="rotate(-18 7 9)"/>
+    <ellipse cx="25" cy="9" rx="4" ry="5.5" fill="${p.ear}" transform="rotate(18 25 9)"/>
+    <circle cx="12.4" cy="16" r="1.9" fill="#221f26"/>
+    <circle cx="19.6" cy="16" r="1.9" fill="#221f26"/>
+    <path d="M13 22 q3 2.4 6 0" stroke="${p.dark}" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+    ${a.scarf && a.scarf !== 'none' ? `<path d="M9 25 q7 3 14 0 l-1 3 q-6 2.6 -12 0 Z" fill="${scarf}"/>` : ''}
+  </svg>`;
+}
+
+/* ============ API ============ */
+async function api(path, method, body){
+  const res = await fetch(path, {
+    method: method || 'GET',
+    headers: body ? {'Content-Type':'application/json'} : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  return res.json();
+}
+
+function toast(text){
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = text;
+  $('#toasts').appendChild(el);
+  setTimeout(()=>el.remove(), 2300);
+}
+
+/* ============ 渲染 ============ */
+async function load(){
+  const st = await api('/api/state');
+  STATE = st;
+  render();
+}
+
+function render(){
+  const q = $('#q').value.trim();
+  const fk = $('#fKind').value;
+  const fs = $('#fStatus').value;
+
+  const list = STATE.agents.filter(a =>
+    (!q || a.name.includes(q) || a.capability.includes(q) || a.role.includes(q)) &&
+    (!fk || a.kind === fk) &&
+    (!fs || a.status === fs)
+  );
+
+  $('#tbody').innerHTML = list.map(a => `
+    <tr data-id="${a.id}">
+      <td>
+        <div class="who">
+          <span class="av">${miniAvatar(a)}</span>
+          <div>
+            <div class="nm">${a.name}</div>
+            <div class="sb">${a.role}</div>
+          </div>
+        </div>
+      </td>
+      <td><span class="badge ${a.kind}">${a.kind === 'agent' ? '智能体' : '员工'}</span></td>
+      <td><span class="badge">${a.capability}</span></td>
+      <td>
+        <select class="select" data-act="status" data-id="${a.id}" style="height:26px;font-size:11.5px;padding:0 6px">
+          ${Object.entries(STATUS_LABEL).map(([k,v]) => `<option value="${k}" ${a.status===k?'selected':''}>${v}</option>`).join('')}
+        </select>
+      </td>
+      <td>
+        <select class="select" data-act="desk" data-id="${a.id}" style="height:26px;font-size:11.5px;padding:0 6px">
+          <option value="" ${!a.deskId?'selected':''}>未分配</option>
+          ${DESKS.map(d => {
+            const occ = STATE.agents.find(x => x.deskId === d && x.id !== a.id);
+            return `<option value="${d}" ${a.deskId===d?'selected':''}>${d}${occ ? ' · ' + occ.name : ''}</option>`;
+          }).join('')}
+        </select>
+      </td>
+      <td>${a.scarf && a.scarf !== 'none' ? `<span class="badge ${a.scarf}">${a.scarf === 'red' ? '红' : a.scarf === 'green' ? '绿' : '蓝'}</span>` : '<span style="color:var(--ink4)">—</span>'}</td>
+      <td>
+        <div class="acts">
+          <button class="btn sm" data-act="edit" data-id="${a.id}">编辑</button>
+          <button class="btn sm danger" data-act="del" data-id="${a.id}">删除</button>
+        </div>
+      </td>
+    </tr>`).join('');
+
+  $('#empty').style.display = list.length ? 'none' : 'block';
+  $('#listCount').textContent = `${list.length} / ${STATE.agents.length}`;
+
+  const total = STATE.agents.length;
+  const agents = STATE.agents.filter(a => a.kind === 'agent').length;
+  const working = STATE.agents.filter(a => a.status === 'working').length;
+  const used = STATE.agents.filter(a => a.deskId).length;
+  $('#kTotal').textContent = total;
+  $('#kKind').innerHTML = `${agents}<small> / ${total - agents}</small>`;
+  $('#kWorking').textContent = working;
+  $('#kDesk').innerHTML = `${used}<small> / ${DESKS.length}</small>`;
+  $('#kTotalBar').style.width = Math.min(100, total / 12 * 100) + '%';
+  $('#kDeskBar').style.width = (used / DESKS.length * 100) + '%';
+}
+
+/* ============ 事件委托 ============ */
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-act]');
+  if(!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.dataset.id;
+
+  if(act === 'edit'){
+    const a = STATE.agents.find(x => x.id === id);
+    if(a) openModal(a);
+  }
+  if(act === 'del'){
+    const a = STATE.agents.find(x => x.id === id);
+    if(!a) return;
+    if(!confirm(`删除「${a.name}」？该 Agent 的进行中任务也会一并清除。`)) return;
+    const out = await api('/api/agents/' + id, 'DELETE');
+    if(out.error) return toast(out.error);
+    toast(`已删除「${a.name}」`);
+    await load();
+  }
+});
+
+document.addEventListener('change', async e => {
+  const sel = e.target.closest('[data-act]');
+  if(!sel || !['status','desk'].includes(sel.dataset.act)) return;
+  const id = sel.dataset.id;
+  if(sel.dataset.act === 'status'){
+    await api('/api/status', 'POST', { agentId: id, status: sel.value });
+    toast('状态已更新');
+  } else {
+    const out = await api('/api/assign', 'POST', { agentId: id, deskId: sel.value || null });
+    if(out.error) return toast(out.error);
+    toast(sel.value ? `已分配到 ${sel.value}` : '已释放工位');
+  }
+  await load();
+});
+
+$('#q').addEventListener('input', render);
+$('#fKind').addEventListener('change', render);
+$('#fStatus').addEventListener('change', render);
+
+$('#btnReset').addEventListener('click', async () => {
+  if(!confirm('恢复演示数据？当前所有 Agent 改动会丢失。')) return;
+  await api('/api/reset', 'POST');
+  toast('已恢复演示数据');
+  await load();
+});
+
+/* ============ 新增 / 编辑弹窗 ============ */
+$('#btnNew').addEventListener('click', () => openModal(null));
+
+function openModal(agent){
+  editing = agent;
+  const a = agent || { name:'', species:'dog', kind:'agent', capability:'通用', role:'', scarf:'none', status:'idle', deskId:'', tone:'冷静', skills:[], capacity:3, boundaries:{can:[],cannot:[]} };
+
+  $('#modalRoot').innerHTML = `
+    <div class="overlay" id="ovl">
+      <div class="modal">
+        <div class="modal-head">
+          <span class="t">${agent ? '编辑 Agent' : '新增 Agent'}</span>
+          <div class="sp" style="flex:1"></div>
+          <button class="btn sm" id="mClose">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label>形象</label>
+            <div class="species" id="spPick">
+              ${Object.keys(PAL).map(s => `
+                <button class="sp-item ${a.species===s?'on':''}" data-sp="${s}">
+                  <span style="display:block">${miniAvatar({species:s, scarf:'none'})}</span>
+                  <span>${SPECIES_LABEL[s]}</span>
+                </button>`).join('')}
+            </div>
+          </div>
+          <div class="row2">
+            <div class="field"><label>名称</label><input class="input" id="mName" value="${a.name}" placeholder="例如：阿柴" /></div>
+            <div class="field"><label>类型</label>
+              <select class="select" id="mKind">
+                <option value="agent" ${a.kind==='agent'?'selected':''}>智能体</option>
+                <option value="emp" ${a.kind==='emp'?'selected':''}>员工</option>
+              </select>
+            </div>
+          </div>
+          <div class="row2">
+            <div class="field"><label>能力标签</label><input class="input" id="mCap" value="${a.capability}" placeholder="文件 / 系统 / 网页…" /></div>
+            <div class="field"><label>围脖</label>
+              <select class="select" id="mScarf">
+                <option value="none" ${a.scarf==='none'?'selected':''}>无</option>
+                <option value="red" ${a.scarf==='red'?'selected':''}>红（主管）</option>
+                <option value="green" ${a.scarf==='green'?'selected':''}>绿（专项）</option>
+                <option value="blue" ${a.scarf==='blue'?'selected':''}>蓝（专项）</option>
+              </select>
+            </div>
+          </div>
+          <div class="field"><label>职责描述</label><input class="input" id="mRole" value="${a.role}" placeholder="例如：文件检索与归档" /></div>
+          <div class="row2">
+            <div class="field"><label>人设语气</label>
+              <select class="select" id="mTone">
+                <option >冷静</option><option >元气</option><option >机械</option><option >严谨</option><option >活泼</option><option >温和</option>
+              </select>
+            </div>
+            <div class="field"><label>每日承载容量（并发任务）</label>
+              <input class="input" id="mCap2" type="number" min="1" max="8" value="3" />
+            </div>
+          </div>
+          <div class="field"><label>技能标签（逗号分隔）</label>
+            <input class="input" id="mSkills" value="" placeholder="文件归档、PDF 转换、去重" />
+          </div>
+          <div class="field"><label>职责边界 · 可以做（每行一条）</label>
+            <textarea class="input" id="mCan" rows="2" style="resize:vertical"></textarea>
+          </div>
+          <div class="field"><label>职责边界 · 不可以做（每行一条）</label>
+            <textarea class="input" id="mCannot" rows="2" style="resize:vertical"></textarea>
+          </div>
+          <div class="row2">
+            <div class="field"><label>工位</label>
+              <select class="select" id="mDesk">
+                <option value="">自动分配 / 未分配</option>
+                ${DESKS.map(d => {
+                  const occ = STATE.agents.find(x => x.deskId === d && x.id !== (agent && agent.id));
+                  return `<option value="${d}" ${a.deskId===d?'selected':''}>${d}${occ ? ' · 已占（' + occ.name + '）' : ' · 空'}</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div class="field"><label>初始状态</label>
+              <select class="select" id="mStatus">
+                ${Object.entries(STATUS_LABEL).map(([k,v]) => `<option value="${k}" ${a.status===k?'selected':''}>${v}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" id="mCancel">取消</button>
+          <button class="btn primary" id="mSave">${agent ? '保存修改' : '创建 Agent'}</button>
+        </div>
+      </div>
+    </div>`;
+
+  let species = a.species;
+  $('#spPick').addEventListener('click', e => {
+    const b = e.target.closest('[data-sp]');
+    if(!b) return;
+    species = b.dataset.sp;
+    $('#spPick').querySelectorAll('.sp-item').forEach(x => x.classList.toggle('on', x.dataset.sp === species));
+  });
+
+  const close = () => { $('#modalRoot').innerHTML = ''; editing = null; };
+  $('#mClose').onclick = close;
+  $('#mCancel').onclick = close;
+  $('#ovl').addEventListener('mousedown', e => { if(e.target.id === 'ovl') close(); });
+
+  $('#mSave').onclick = async () => {
+    const payload = {
+      name: $('#mName').value.trim(),
+      species,
+      kind: $('#mKind').value,
+      capability: $('#mCap').value.trim() || '通用',
+      role: $('#mRole').value.trim(),
+      scarf: $('#mScarf').value,
+      status: $('#mStatus').value,
+      deskId: $('#mDesk').value || null,
+      tone: $('#mTone').value,
+      capacity: Number($('#mCap2').value) || 3,
+      skills: $('#mSkills').value.split(/[,，、]/).map(x => x.trim()).filter(Boolean),
+      boundaries: {
+        can: $('#mCan').value.split('\n').map(x => x.trim()).filter(Boolean),
+        cannot: $('#mCannot').value.split('\n').map(x => x.trim()).filter(Boolean)
+      }
+    };
+    if(!payload.name) return toast('名称不能为空');
+
+    const out = agent
+      ? await api('/api/agents/' + agent.id, 'PATCH', payload)
+      : await api('/api/agents', 'POST', payload);
+
+    if(out.error) return toast(out.error);
+    toast(agent ? '已保存' : `已创建「${payload.name}」`);
+    close();
+    await load();
+  };
+}
+
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape' && $('#modalRoot').innerHTML) { $('#modalRoot').innerHTML = ''; editing = null; }
+});
+
+/* ============ 启动：轮询保持与场景同步 ============ */
+load();
+setInterval(load, 2500);
+</script>
+<script>
+(function(){
+  var t = document.querySelector('.tools') || document.querySelector('.top') || document.body;
+  var b = document.createElement('button');
+  b.id = 'themeBtn'; b.className = 'btn theme-btn'; b.type = 'button';
+  b.setAttribute('aria-label', '切换明暗主题'); b.textContent = '◑';
+  b.onclick = function(){
+    var d = document.documentElement;
+    var nx = d.dataset.theme === 'dark' ? 'light' : 'dark';
+    d.dataset.theme = nx;
+    try { localStorage.setItem('paw.theme', nx); } catch(e){}
+  };
+  t.appendChild(b);
+})();
+</script>
+</body>
+</html>

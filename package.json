@@ -1,0 +1,21 @@
+{
+  "name": "achen-agent-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Achen AgentPlatform · 智能体团队、项目协作与学员训练工作台",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node scripts/verify-marvis.js && node scripts/test-data-integrity.js && node scripts/test-studio.js && node scripts/test-program.js && node scripts/test-model-separation.js && node scripts/test-access.js",
+    "verify": "node scripts/verify-marvis.js",
+    "test:data": "node scripts/test-data-integrity.js",
+    "report": "node scripts/task-report.js",
+    "report:json": "node scripts/task-report.js --json",
+    "db:check": "node db/sync.js --check",
+    "db:sync": "node db/sync.js",
+    "test:studio": "node scripts/test-studio.js",
+    "test:program": "node scripts/test-program.js",
+    "test:models": "node scripts/test-model-separation.js",
+    "test:access": "node scripts/test-access.js"
+  }
+}
