@@ -30,7 +30,7 @@ test('模拟 Sites 身份与对象存储，验证跨设备解锁、用户隔离�
   const state={secret:crypto.randomUUID(),studios:[{agents:['甲'],projects:['乙'],missions:['丙']}]};
   const orig=globalThis.fetch;
   let first,last;
-  globalThis.fetch=(_,init)=>{first??=init;return call('a',init)};
+  globalThis.fetch=(_,init)=>{if(init.method==='POST'){assert.equal(init.referrerPolicy,'same-origin');first??=init}return call('a',init)};
   try{
     const q=syncQueue(owner,'new',vault.seal,m=>last=m);
     q.save({});q.save(state);
@@ -40,6 +40,9 @@ test('模拟 Sites 身份与对象存储，验证跨设备解锁、用户隔离�
     assert.equal((await call('b',first)).status,403);
     assert.equal((await call('a',first,'https://else.example')).status,403);
     assert.equal((await call('a',first)).status,409);
+    const isolated=await worker.fetch(new Request(origin+'/api/sync-check',{headers:{'oai-authenticated-user-id':'a'}}),env);
+    assert.equal(isolated.status,204);
+    assert.notEqual(isolated.headers.get('X-Owner'),owner);
     const file=await call('a'),data=new Uint8Array(await file.arrayBuffer());
     assert.ok(!Buffer.from(data).includes(state.secret));
     assert.deepEqual((await unlock(pass,owner,data)).state,state);
