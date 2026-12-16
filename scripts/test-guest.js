@@ -48,7 +48,7 @@ const directOnly = {
   hasGoal: true, noCookies: true, noReferrer: true, noCache: true
 };
 
-function openGuest(sessionStorage = storage(), key = token()) {
+function openGuest(sessionStorage = storage(), key = token(), AchenCloud) {
   const requests = [], updates = [];
   const lifecycle = new EventTarget();
   // 拦截全部请求，只保存布尔检查结果。返回 401 以验证付费路径不会转发或自动重试。
@@ -68,7 +68,7 @@ function openGuest(sessionStorage = storage(), key = token()) {
     return new Response('{"error":{"message":"模拟认证失败"}}', { status: 401 });
   }
   const context = {
-    sessionStorage, crypto: webcrypto, TextEncoder, TextDecoder, structuredClone, Response, Headers,
+    AchenCloud, sessionStorage, crypto: webcrypto, TextEncoder, TextDecoder, structuredClone, Response, Headers,
     addEventListener: lifecycle.addEventListener.bind(lifecycle),
     URL, AbortController, AbortSignal, atob, btoa, queueMicrotask, fetch: intercept, clearTimeout,
     // 缩短访客动画等待时间，供应商超时仍使用真实的 AbortSignal.timeout。
@@ -238,4 +238,19 @@ test('普通会话单独确认，模拟供应商拒绝时不写入虚构答复',
   assert.equal(failed.code, 'MODEL_FAILED');
   assert.deepEqual(page.requests, [directOnly]);
   assert.deepEqual((await page.get()).studio.rooms.find(r => r.id === room.id).messages, room.messages);
+});
+
+test('云端模式在新上下文恢复工作台，密钥清除后不会恢复，不写访客缓存', async()=>{
+  const cache=storage(),key=token();
+  const cloud={state:{},save(value){this.state=structuredClone(value)}};
+  const a=openGuest(cache,key,cloud);
+  await a.configure({key});
+  const saved=await a.post({action:'task',title:'测试云端任务'});
+  const b=openGuest(cache,key,cloud);
+  const fresh=await b.get();
+  assert.equal(fresh.deepseek.source,'vault');
+  assert.deepEqual(fresh.studio,saved.studio);
+  await b.configure({clear:true});
+  assert.equal((await openGuest(cache,key,cloud).get()).deepseek.source,'');
+  assert.equal(cache.length,0);
 });

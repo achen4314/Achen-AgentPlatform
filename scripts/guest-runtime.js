@@ -1,18 +1,21 @@
 /* 仅由 build-guest.js 拼接。访客在各自标签页运行原有工作台，站点不接收密钥或工作区数据。 */
 const makeId=kind=>kind+'_'+Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,'0')).join('');
 const stateKey='achen-guest-session-v1';
-let saved=null,temporary=false;
-try{
+const cloud=window.AchenCloud;
+let saved=cloud?.state||null,temporary=false;
+if(!cloud)try{
   saved=JSON.parse(sessionStorage.getItem(stateKey)||'null');
   sessionStorage.setItem(stateKey,JSON.stringify(saved));
 }catch{temporary=true;}
 const scope=saved?.scope||makeId('visitor');
-const user={id:scope,workspaceId:scope,name:'访客',role:'owner'};
+const user={id:scope,workspaceId:scope,name:cloud?'个人空间':'访客',role:'owner'};
 const db={studios:saved?.studios||[],audits:[],usage:[],agents:[],knowledge:[],users:[user],
   workspaces:[{id:scope,quotaTokens:1e9,usedTokens:0}],models:seed.MODELS};
 const store={db,save(){
   // 请求回执只在当前实例去重。刷新时不自动恢复任何正在执行的付费请求。
-  if(!temporary)sessionStorage.setItem(stateKey,JSON.stringify({scope,studios:db.studios.map(r=>({...r,requests:[]}))}));
+  const snapshot={scope,studios:db.studios.map(r=>({...r,requests:[]}))};
+  if(cloud)cloud.save({...snapshot,secret});
+  else if(!temporary)sessionStorage.setItem(stateKey,JSON.stringify(snapshot));
 }};
 const bytes={
   byteLength:s=>new TextEncoder().encode(s).length,
@@ -41,7 +44,7 @@ function sleep(ms,_,{signal}={}){
     signal?.addEventListener('abort',stop,{once:true});
   });
 }
-// 无账号鉴权或服务端存储。种子使用随机工作区标识，请求回执直接比较原始序列，不用作鉴权。
+// 种子使用随机工作区标识，请求回执直接比较原始序列，不用作鉴权。
 const libs={
   './store':{...seed,id:makeId,nowISO:()=>new Date().toISOString(),appendAudit:()=>{},
     sha256:s=>s===JSON.stringify([scope,scope])?scope.slice(-16):s},
@@ -59,9 +62,10 @@ const studio=loadModule('./studio'),client=loadModule('./deepseek-client');
 const subscriber=new Set();
 const notify=()=>subscriber.forEach(fn=>fn({scope,version:db.studios[0]?.studio.version||0}));
 const response=(status,out)=>new Response(JSON.stringify({...out,scope}),{status,headers:{'Content-Type':'application/json'}});
-let secret='';
+let secret=cloud?saved.secret||'':'';
+if(cloud&&!saved.scope)store.save();
 const deepseek={
-  model:client.model,source:()=>secret?'temporary':'',available:()=>!!secret,
+  model:client.model,source:()=>secret?(cloud?'vault':'temporary'):'',available:()=>!!secret,
   invoke:({messages,json,maxTokens,signal})=>client.invoke({key:secret,userId:scope.slice(-32),messages,json,maxTokens,signal})
 };
 window.addEventListener?.('pagehide',()=>{secret='';});
@@ -75,6 +79,7 @@ window.AchenGuest=Object.freeze({
     const next=body.clear===true?'':client.cleanKey(body.key);
     if(!next&&body.clear!==true)return response(422,{error:'请检查 DeepSeek API Key 格式。'});
     secret=next;
+    if(cloud)store.save();
     return response(200,{source:deepseek.source()});
   },
   async request(payload){
@@ -85,5 +90,5 @@ window.AchenGuest=Object.freeze({
         return response(status,out);
       },gateway:{available:m=>m.provider==='mock',approxTokens:s=>bytes.byteLength(s)},deepseek,notify});
   },
-  reset(){secret='';if(!temporary)sessionStorage.removeItem(stateKey);window.location.replace('/');}
+  reset(){if(cloud)return;secret='';if(!temporary)sessionStorage.removeItem(stateKey);window.location.replace('/');}
 });

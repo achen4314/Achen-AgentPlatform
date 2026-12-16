@@ -339,3 +339,14 @@ dialog:has(.missionDetail){max-width:min(780px,calc(100vw - 28px))}
   .visitorLine .outline svg{display:none}.visitorLine small{font-size:11px}
   .budget .field{display:block}.budget .field select{width:100%;max-width:100%;margin-top:6px}
 }
+
+.cloudBar{display:flex;align-items:center;justify-content:center;gap:12px;background:#efedf9;color:#453980;min-height:44px;padding:3px 12px;font-size:14px}
+.cloudBar a{font-weight:650;white-space:nowrap;border-bottom:1px solid currentColor}
+.cloudBar button{flex-shrink:0}
+.cloudBar+#app .shell{height:calc(100dvh - 44px)}
+.vault{width:min(440px,92%);margin:8vh auto;padding:clamp(20px,5vw,36px);border:1px solid var(--line);border-radius:22px;box-shadow:0 14px 54px #43398010;font-size:16px}
+.vault h1{margin:14px 0}
+.vault p{line-height:1.75;color:#59596a;margin-bottom:18px}
+.vault input{display:block;width:100%;border:1px solid #cdcbdc;border-radius:10px;padding:12px;margin:6px 0 14px}
+.vault [role=alert]{color:#a13431}
+.vault button{width:100%;min-height:46px}

@@ -3,7 +3,7 @@
 'use strict';
 const $ = (selector,root=document) => root.querySelector(selector);
 const app = $('#app'), dialog = $('#modal'), toast = $('#toast');
-const guest=window.AchenGuest;
+const guest=window.AchenGuest,cloud=window.AchenCloud;
 const esc = x => String(x ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const join = (arr,fn) => arr.map(fn).join('');
 const by = (arr,key) => arr.find(x=>x.id===key);
@@ -190,9 +190,9 @@ function teamSettings(){
 function deepseekSettings(){
   if(user.role!=='owner')return;
   if(!guest&&!localKeyPage())return modal('DeepSeek 设置','<p class="copy">请在运行服务的电脑上通过本机地址配置和使用密钥。</p>');
-  const source=({keychain:'已存于 Mac 钥匙串',temporary:'已临时配置',server:'服务端已配置'})[keySource]||'未配置';
+  const source=({vault:'个人空间密钥',keychain:'已存于 Mac 钥匙串',temporary:'已临时配置',server:'服务端已配置'})[keySource]||'未配置';
   const durable=!guest&&keyInfo.canRemember;
-  const hint=guest?'仅使用你自己的 Key，费用由你的 DeepSeek 账户承担。密钥仅保存在本页内存，调用时由浏览器直连 api.deepseek.com。刷新或关闭页面后需要重新输入。':
+  const hint=cloud?'保存后，密钥会随个人空间加密同步。浏览器直连 DeepSeek，费用由你的账户承担。确认顶部已同步后再关闭。':guest?'仅使用你自己的 Key，费用由你的 DeepSeek 账户承担。密钥仅保存在本页内存，调用时由浏览器直连 api.deepseek.com。刷新或关闭页面后需要重新输入。':
     durable?'勾选后保存在这台 Mac 的登录钥匙串，按工作区和账号隔离，重新登录或重启服务后仍可用。取消勾选可仅本次使用。':
     '当前仅支持临时使用，退出登录或服务重启后失效。永久保存需要在 Mac 上安装命令行开发工具并解锁登录钥匙串。';
   modal('DeepSeek 设置','<form id="keyForm" class="form" autocomplete="off" method="dialog">'+
@@ -200,9 +200,9 @@ function deepseekSettings(){
     '<label class="field">你的 DeepSeek API Key<input type="password" name="credential" required maxlength="258" autocomplete="new-password" spellcheck="false" placeholder="只粘贴密钥，不加 Bearer 前缀"></label>'+
     (durable?'<label class="check"><input type="checkbox" name="remember" checked>保存在本机钥匙串'+(keyInfo.remembered?'（替换已保存的密钥）':'')+'</label>':'')+
     '<p class="hint">'+hint+' 保存只检查格式，不会发起付费验证。</p>'+
-    '<div class="dialogFoot">'+(keySource==='temporary'?btn('forgetKey','清除临时密钥','','danger'):'')+
+    '<div class="dialogFoot">'+(cloud&&keySource?btn('forgetKey','删除个人密钥','','danger'):keySource==='temporary'?btn('forgetKey','清除临时密钥','','danger'):'')+
     (keyInfo.remembered?btn('eraseKey','删除钥匙串密钥','','danger'):'')+
-    btn('close','取消','','outline')+'<button type="submit" class="primary">'+(guest?'在本页使用':'保存设置')+'</button></div></form>');
+    btn('close','取消','','outline')+'<button type="submit" class="primary">'+(cloud?'加密保存':guest?'在本页使用':'保存设置')+'</button></div></form>');
 }
 async function setKey(f,forget=false){
   if(pending)return;
@@ -220,7 +220,7 @@ async function setKey(f,forget=false){
     accept(await request());
     dialog.close();render();
     if(draftMission)missionForm();
-    notice(field?(body.remember?'已保存在 Mac 登录钥匙串。':'已临时配置，首次调用后才能验证。'):(forget?'已删除本机保存的密钥。':'临时密钥已清除。'));
+    notice(cloud?(field?'已配置，请查看顶部同步状态。':'已清除，请等待同步完成。'):field?(body.remember?'已保存在 Mac 登录钥匙串。':'已临时配置，首次调用后才能验证。'):(forget?'已删除本机保存的密钥。':'临时密钥已清除。'));
   }finally{pending=false;}
 }
 function missionForm(copy){
@@ -410,7 +410,7 @@ function team(){
   return '<div class="pair top teamHead"><div class="line grow"><h1 class="clip" title="'+esc(data.teamName)+'">'+esc(data.teamName)+'</h1>'+
     (writable?iconBtn('teamEdit','编辑团队名称和主智能体','edit'):'')+'</div>'+
     write('addAgent','新增成员','','outline')+write('missionNew','下达任务','spark','primary')+'</div>'+
-    (guest?'<div class="visitorLine"><div class="grow"><b>访客工作台</b><small>'+(guest.temporary?'存储不可用，刷新前请导出':'任务仅保存在本标签页')+'</small></div>'+
+    (guest?'<div class="visitorLine"><div class="grow"><b>'+(cloud?'个人工作台':'访客工作台')+'</b><small>'+(cloud?'团队、项目和任务加密同步':guest.temporary?'存储不可用，刷新前请导出':'任务仅保存在本标签页')+'</small></div>'+
       (keySource?btn('deepseek','已配置个人 Key','model','outline'):btn('deepseek','使用自己的 Key','model','outline'))+'</div>':'')+
     '<div id="missionBar">'+missionBar()+'</div>'+
     '<div class="pair wrap"><div class="label"><h2>工作场景</h2><small>'+list.length+' 位成员</small></div><div class="line controls">'+
@@ -627,7 +627,7 @@ function pingLabel(){
   const el=$('#liveState');
   if(!el)return;
   const live=!!guest||stream?.readyState===1;
-  el.textContent=guest?'本页独立运行':live?'实时同步':!navigator.onLine?'网络已断开':'连接中';
+  el.textContent=cloud?'个人空间':guest?'本页独立运行':live?'实时同步':!navigator.onLine?'网络已断开':'连接中';
   el.classList.toggle('live',live);
 }
 function syncMission(prev){
@@ -1197,6 +1197,7 @@ async function act(b){
       if(guest)modal('清空访客工作台','<p>此标签页中的角色、资料、任务和密钥将被清除。请先导出要保留的成果，已经发出的请求仍可能计费。</p><div class="dialogFoot">'+btn('close','取消','','outline')+btn('confirmResetGuest','确认清空','','danger')+'</div>');break;
     case 'confirmResetGuest':guest?.reset();break;
     case 'me':
+      if(cloud){modal('个人空间','<p>团队、项目、任务与个人密钥加密同步。请等待顶部显示已同步，再切换设备。正在运行的任务需要保持本页开启。</p>'+missionSettings());break;}
       if(guest){modal('访客工作台','<p class="copy">工作台由当前浏览器独立运行。任务记录只在本标签页中保存，密钥仅在内存中使用，刷新后即清除。请在关闭前导出成果。</p><div class="dialogFoot">'+missionSettings()+btn('resetGuest','清空访客工作台','','danger')+'</div>');break;}
       modal('个人空间','<div class="line"><span class="self">'+esc(user.name.slice(0,1))+'</span><strong>'+esc(user.name)+'</strong><span class="pill">'+roleName[user.role]+'</span></div><div class="separator"></div>'+link('/workbench#/me','训练档案与个人设置','team')+link('/workbench#/plans','我的训练计划','book')+link('#/projects','项目管理','folder')+btn('logout','退出登录','exit','row'));break;
     case 'logout':{
