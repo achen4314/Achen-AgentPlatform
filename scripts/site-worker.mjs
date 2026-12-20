@@ -8,6 +8,7 @@ async function vault(req,env,url){
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode((url.pathname==='/api/sync-check'?'achen-check-v1:':'achen-v1:')+id));
   const owner=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
   const path='vault/v1/'+owner;
+  if(req.method==='HEAD')return reply(204,{'X-Owner':owner});
   if(req.method==='GET'){
     const file=await env.BUCKET.get(path);
     return file?reply(200,{'X-Owner':owner,'X-Version':file.etag,'Content-Type':'application/octet-stream'},file.body):reply(204,{'X-Owner':owner});

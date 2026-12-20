@@ -86,6 +86,11 @@ window.AchenGuest=Object.freeze({
     if(payload&&payload.scope!==scope)return response(409,{code:'SCOPE_MISMATCH',error:'访客身份已更新'});
     return studio.handle({store,user,method:payload?'POST':'GET',body:payload?structuredClone(payload):undefined,
       send(status,out){
+        // 让新账号的初始团队与项目随快照保存，防止模板更新后发生变化。
+        if(status===200&&cloud&&!payload&&!db.studios.length){
+          db.studios.push({workspaceId:scope,userId:scope,studio:structuredClone(out.studio),requests:[]});
+          store.save();
+        }
         if(status===200&&payload)notify();
         return response(status,out);
       },gateway:{available:m=>m.provider==='mock',approxTokens:s=>bytes.byteLength(s)},deepseek,notify});
